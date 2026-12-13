@@ -1,0 +1,94 @@
+# Definição do projeto para o XcodeGen.
+# O .xcodeproj não fica no repositório: é gerado a partir daqui no Mac do
+# GitHub Actions a cada compilação. Base: snapshot do Contas da Família
+# (Soturnna/ContasFamilia @ 6f3686f96a4bc7aefa46508257f0a96e3cc5c049).
+name: Rumo
+options:
+  bundleIdPrefix: br.com.soturnna
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: pt-BR
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    RUMO_COMMIT: local
+targets:
+  Rumo:
+    type: application
+    platform: iOS
+    sources:
+      - path: Rumo
+    scheme:
+      testTargets:
+        - RumoTests
+    info:
+      path: Rumo/Info.plist
+      properties:
+        CFBundleDisplayName: Rumo
+        CFBundleDevelopmentRegion: pt-BR
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        # Commit que gerou a build (preenchido pelo CI; aparece em Ajustes).
+        RumoCommit: $(RUMO_COMMIT)
+        ITSAppUsesNonExemptEncryption: false
+        UIUserInterfaceStyle: Light
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # Fonte Urbanist (opcional): se os arquivos estiverem em Resources/Fonts,
+        # o app usa; se não, cai na fonte arredondada do sistema.
+        UIAppFonts:
+          - Urbanist-Variable.ttf
+        NSFaceIDUsageDescription: O Rumo usa o Face ID para proteger as suas finanças.
+        NSMicrophoneUsageDescription: O microfone é usado só enquanto você fala com a assistente.
+        NSSpeechRecognitionUsageDescription: Sua fala vira texto para a assistente entender o pedido (no próprio iPhone, ou pela Apple se você ligar o reconhecimento mais preciso).
+        NSMotionUsageDescription: O movimento do iPhone mexe o fundo do aplicativo. Nenhum dado é guardado.
+        # Faturas OFX/CSV abrem no app pelo "Abrir com…" do iPhone.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Fatura do cartão
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - br.com.soturnna.rumo.ofx
+              - public.comma-separated-values-text
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: br.com.soturnna.rumo.ofx
+            UTTypeDescription: Extrato OFX
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - ofx
+                - OFX
+        LSSupportsOpeningDocumentsInPlace: false
+        # Sem NSAppTransportSecurity: o iOS só permite HTTPS.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: br.com.soturnna.rumo
+        PRODUCT_NAME: Rumo
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+
+  # Testes das regras (divisão, fatura, assistente, desfazer). Dados sintéticos.
+  RumoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: RumoTests
+    dependencies:
+      - target: Rumo
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: br.com.soturnna.rumo.tests

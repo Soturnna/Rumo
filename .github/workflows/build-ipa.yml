@@ -1,0 +1,162 @@
+name: Rumo · testar, compilar e publicar
+
+# Roda a cada push na main, sem filtro de caminhos e sem cancelar builds anteriores:
+# cada commit gera a própria Release (Rumo.ipa + Rumo.ipa.sha256).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Privilégio mínimo: só o último job pode escrever (para criar a Release).
+permissions:
+  contents: read
+
+env:
+  XCODEGEN_VERSION: "2.49.1"
+  XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
+
+jobs:
+  # 1) Varredura de segredos. Se algo vazou para o repositório, nada é compilado.
+  segredos:
+    name: Procurar segredos
+    runs-on: ubuntu-latest
+    steps:
+      # Actions de terceiros fixadas pelo SHA completo do commit (conferido com git ls-remote).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # 2) Testes no simulador e compilação Release sem assinatura.
+  compilar:
+    name: Testar e compilar
+    needs: segredos
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+
+      - name: Instalar o XcodeGen (versão fixa, hash conferido)
+        run: |
+          curl -fsSL -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Gerar o projeto
+        run: |
+          xcodebuild -version
+          xcodegen --version
+          xcodegen generate
+
+      - name: Testes no simulador
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          best = None
+          for rt, items in d.items():
+              if "iOS" not in rt: continue
+              v = tuple(int(x) for x in rt.split("iOS-")[1].split("-") if x.isdigit())
+              for i in items:
+                  if i["name"].startswith("iPhone") and (best is None or v > best[0]):
+                      best = (v, i["udid"])
+          print(best[1])')
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcodebuild test -project Rumo.xcodeproj -scheme Rumo -configuration Debug \
+            -destination "id=$UDID" \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            > test.log 2>&1 || { grep -E "error:|failed" test.log | tail -60; exit 1; }
+          grep -E "Executed [0-9]+ tests" test.log | tail -2
+
+      - name: Compilar Release para iPhone (sem assinatura)
+        run: |
+          set -o pipefail
+          xcodebuild -project Rumo.xcodeproj -scheme Rumo -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            RUMO_COMMIT=${{ github.sha }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -40; exit 1; }
+          test -f build/Build/Products/Release-iphoneos/Rumo.app/Rumo
+
+      - name: Empacotar e validar o .ipa
+        run: |
+          set -euo pipefail
+          APP=build/Build/Products/Release-iphoneos/Rumo.app
+          rm -rf Payload && mkdir Payload
+          ditto "$APP" Payload/Rumo.app
+          # Precisa ser binário de iPhone (iphoneos, arm64).
+          lipo -archs Payload/Rumo.app/Rumo | tee archs.txt
+          grep -qw arm64 archs.txt
+          xcrun vtool -show-build Payload/Rumo.app/Rumo | grep -iE "platform +IOS"
+          # Sem assinatura nem perfis em lugar nenhum do pacote.
+          if find Payload \( -name _CodeSignature -o -name embedded.mobileprovision -o -name "*.mobileprovision" \) | grep -q .; then
+            echo "::error::O pacote tem assinatura ou perfil de provisionamento."; exit 1
+          fi
+          codesign -dv Payload/Rumo.app 2>&1 | head -3 || true
+          ditto -c -k --sequesterRsrc --keepParent Payload Rumo.ipa
+          unzip -tq Rumo.ipa
+          test "$(stat -f%z Rumo.ipa)" -gt 100000
+          shasum -a 256 Rumo.ipa > Rumo.ipa.sha256
+          cat Rumo.ipa.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rumo-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            Rumo.ipa
+            Rumo.ipa.sha256
+          retention-days: 30
+
+  # 3) Única etapa com permissão de escrita: cria a Release no SHA exato do commit.
+  publicar:
+    name: Publicar Release
+    needs: compilar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rumo-${{ github.run_number }}-${{ github.run_attempt }}
+
+      - name: Conferir o hash antes de publicar
+        run: |
+          sha256sum -c Rumo.ipa.sha256
+          echo "HASH=$(cut -d' ' -f1 Rumo.ipa.sha256)" >> "$GITHUB_ENV"
+
+      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        with:
+          tag_name: rumo-build-${{ github.run_number }}-${{ github.run_attempt }}
+          target_commitish: ${{ github.sha }}
+          name: Rumo · build ${{ github.run_number }} (${{ github.sha }})
+          make_latest: true
+          files: |
+            Rumo.ipa
+            Rumo.ipa.sha256
+          body: |
+            Commit: ${{ github.sha }}
+            Build: ${{ github.run_number }} (tentativa ${{ github.run_attempt }})
+            SHA-256 do Rumo.ipa: ${{ env.HASH }}
+
+            Instalação: iOSGods App+ (IPA próprio). Confira o hash no PowerShell antes de assinar.
+
+      - name: Baixar da Release e conferir de novo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir conferir && cd conferir
+          gh release download "rumo-build-${{ github.run_number }}-${{ github.run_attempt }}" -R "${{ github.repository }}"
+          sha256sum -c Rumo.ipa.sha256

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Ícone do Rumo: fundo claro com as três luzes (lilás, pêssego, verde),
+       um disco de vidro fosco e uma seta verde apontando para cima e à direita. -->
+  <defs>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="90"/>
+    </filter>
+    <linearGradient id="vidro" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="seta" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#17683D"/>
+      <stop offset="1" stop-color="#2E9A57"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="#EFF5EF"/>
+  <g filter="url(#blur)">
+    <ellipse cx="760" cy="150" rx="420" ry="260" fill="#DED5F8"/>
+    <ellipse cx="200" cy="540" rx="360" ry="230" fill="#FFDCCD"/>
+    <ellipse cx="680" cy="950" rx="440" ry="260" fill="#BDE8C9"/>
+  </g>
+  <circle cx="512" cy="512" r="318" fill="url(#vidro)" stroke="#FFFFFF" stroke-width="6"/>
+  <path d="M372 652 L652 372 M472 372 L652 372 L652 552" fill="none" stroke="url(#seta)"
+        stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

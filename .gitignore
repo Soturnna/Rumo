@@ -1,0 +1,24 @@
+# Gerados na compilação
+Rumo.xcodeproj/
+Rumo/Info.plist
+build/
+Payload/
+*.ipa
+.DS_Store
+
+# Segurança: arquivos de segredo nunca entram no repositório.
+# As chaves do app ficam só no Keychain do iPhone.
+.env
+.env.*
+*.xcconfig
+*secret*
+*Secret*
+*.p12
+*.mobileprovision
+
+# xtool (Windows/WSL ou Linux)
+.build/
+.swiftpm/
+.bsp/
+xtool/
+Package.resolved
