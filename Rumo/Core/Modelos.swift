@@ -245,7 +245,7 @@ struct Divida: Codable, Identifiable, Hashable {
         var explicacao: String {
             switch self {
             case .pessoa: return "Sem juros, acordo flexível"
-            case .financeira: return "Com juros (informe a taxa se souber)"
+            case .financeira: return "Com juros"
             case .consignado: return "Descontado direto do salário"
             }
         }
@@ -271,6 +271,12 @@ struct Divida: Codable, Identifiable, Hashable {
     var quitada = false
 
     var cobrancaEmFolha: Bool { tipo == .consignado }
+
+    /// "sem juros", "3,90% ao mês" ou "taxa não informada" (nunca mostra 0% como se fosse dado do contrato).
+    var textoJuros: String {
+        guard let taxa else { return tipo == .pessoa ? "sem juros" : "taxa não informada" }
+        return taxa.centesimos == 0 ? "sem juros" : taxa.texto
+    }
 }
 
 /// Um pagamento de dívida. Juros e encargos, quando conhecidos, não abatem o principal.

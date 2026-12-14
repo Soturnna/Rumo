@@ -243,14 +243,24 @@ struct TelaImportar: View {
         }
 
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Fatura", selection: Binding(get: { previa.ciclo }, set: { remontar(ciclo: $0) })) {
-                ForEach(-3...2, id: \.self) { d in
-                    let c = e.cicloAtual(cartao: cartao).deslocar(d)
-                    Text("Fatura de \(c.nome) (vence \(Ciclo.vencimento(c, cartao: cartao).curto))").tag(c)
+            if previa.cicloPorItem {
+                let faturas = Dictionary(grouping: previa.itens, by: \.ciclo).sorted { $0.key < $1.key }
+                Text("Cada compra vai para a fatura da própria data:")
+                    .font(.footnote).foregroundStyle(RumoCor.secundario)
+                ForEach(faturas, id: \.key) { ciclo, itens in
+                    Text("• fatura de \(ciclo.nome) (vence \(Ciclo.vencimento(ciclo, cartao: cartao).curto)): \(itens.count) itens")
+                        .font(.footnote.weight(.medium)).foregroundStyle(RumoCor.texto)
                 }
+            } else {
+                Picker("Fatura", selection: Binding(get: { previa.ciclo }, set: { remontar(ciclo: $0) })) {
+                    ForEach(-3...2, id: \.self) { d in
+                        let c = e.cicloAtual(cartao: cartao).deslocar(d)
+                        Text("Fatura de \(c.nome) (vence \(Ciclo.vencimento(c, cartao: cartao).curto))").tag(c)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(RumoCor.destaque)
             }
-            .pickerStyle(.menu)
-            .tint(RumoCor.destaque)
             HStack { Text("Compras"); Spacer(); Text(Dinheiro.texto(previa.totalCompras)).monospacedDigit() }
             HStack { Text("Estornos"); Spacer(); Text(Dinheiro.texto(-previa.totalEstornos)).monospacedDigit() }
             Divider()
@@ -309,7 +319,7 @@ struct TelaImportar: View {
     }
 
     private func rotulo(_ item: ItemPrevia) -> String {
-        let base = item.dia.description + (item.ehEstorno ? " · estorno" : "")
+        let base = item.dia.description + " · fatura de \(item.ciclo.curto)" + (item.ehEstorno ? " · estorno" : "")
         switch item.situacao {
         case .nova: return base
         case .possivelDuplicata(let motivo): return "\(base) · \(motivo)"

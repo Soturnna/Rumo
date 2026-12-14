@@ -65,7 +65,9 @@ struct TelaDevo: View {
             }
             HStack(alignment: .top, spacing: 12) {
                 indicador("Sai por mês", e.ocultarSaldo ? "R$ ••••" : Dinheiro.texto(folha + caixa),
-                          folha > 0 ? "\(Dinheiro.texto(folha)) já vêm descontados do salário" : "pago por você")
+                          e.dividasSemParcela > 0
+                            ? "falta o valor da parcela em \(e.dividasSemParcela) dívida\(e.dividasSemParcela > 1 ? "s" : "")"
+                            : (folha > 0 ? "\(Dinheiro.texto(folha)) já vêm descontados do salário" : "pago por você"))
                 indicador("Quitação", quitacao.data.map { $0.competencia.curto } ?? "—",
                           quitacao.completa ? "pelos contratos" : "falta prazo em alguma dívida")
             }
@@ -100,7 +102,7 @@ struct LinhaDivida: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text(oculto ? "R$ ••••" : Dinheiro.texto(situacao.saldo))
                     .font(.body.weight(.semibold).monospacedDigit()).foregroundStyle(RumoCor.texto)
-                Text(d.taxa?.texto ?? (d.tipo == .pessoa ? "sem juros" : "taxa não informada"))
+                Text(d.textoJuros)
                     .font(.caption).foregroundStyle(RumoCor.secundario)
             }
             Image(systemName: "chevron.right").font(.footnote).foregroundStyle(RumoCor.apagado).accessibilityHidden(true)
@@ -114,7 +116,11 @@ struct LinhaDivida: View {
     private var detalhe: String {
         if situacao.quitada { return "Quitada" }
         var partes: [String] = []
-        if let p = situacao.divida.parcela { partes.append("\(Dinheiro.texto(p))/mês") }
+        if let p = situacao.parcelaEfetiva {
+            partes.append("\(Dinheiro.texto(p))/mês")
+        } else if situacao.parcelasRestantes != nil {
+            partes.append("parcela não informada")
+        }
         if let r = situacao.parcelasRestantes { partes.append("\(r) restantes") } else { partes.append("sem prazo") }
         if let v = situacao.proximoVencimento { partes.append("vence \(v.curto)") }
         return partes.joined(separator: " · ")
@@ -152,7 +158,8 @@ struct DetalheDivida: View {
                         .cartaoRumo()
 
                         VStack(spacing: 0) {
-                            linha("Parcela", d.parcela.map { Dinheiro.texto($0) } ?? "sem parcela fixa")
+                            linha("Parcela", s.parcelaEfetiva.map { Dinheiro.texto($0) + (s.parcelaCalculada ? " (saldo ÷ restantes)" : "") }
+                                  ?? (s.parcelasRestantes != nil ? "não informada — toque em Editar" : "sem parcela fixa"))
                             Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
                             linha("Parcelas restantes", s.parcelasRestantes.map { String($0) } ?? "sem prazo")
                             Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
@@ -160,7 +167,7 @@ struct DetalheDivida: View {
                             Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
                             linha("Última parcela", s.ultimoVencimento?.description ?? "não calculável")
                             Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                            linha("Juros", d.taxa?.texto ?? (d.tipo == .pessoa ? "sem juros" : "não informado"))
+                            linha("Juros", d.textoJuros)
                             Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
                             linha("Cobrança", d.cobrancaEmFolha ? "Desconto em folha" : "Pagamento por você")
                             if let o = d.valorOriginal {

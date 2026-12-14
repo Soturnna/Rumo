@@ -179,3 +179,50 @@ final class LeitorDividaTests: XCTestCase {
         XCTAssertNil(r.parcelaAmbigua)
     }
 }
+
+// MARK: - Ajustes depois do teste no iPhone (prints do Nubank)
+
+@MainActor
+final class AjustesPrintsTests: XCTestCase {
+    let cartao = Cartao(apelido: "Roxinho", diaFechamento: 3, diaVencimento: 10)
+
+    func testPrintsVaoParaAFaturaDaDataENaoDuplicamComOFX() {
+        let store = RumoStore(armazem: ArmazemMemoria(), hoje: { dia(2026, 12, 14) })
+        store.salvarCartao(cartao)
+        let jan = Competencia(ano: 2027, mes: 1)
+        // Já importado por OFX, com a descrição inteira.
+        store.salvarCompra(CompraCartao(cartaoID: cartao.id, dia: dia(2026, 12, 12), descricao: "SUPERMERCADO ALMELIDA LTDA",
+                                        valorTotal: 946, cicloInicial: jan))
+        let prints = FaturaArquivo(formato: .prints, nomeArquivo: "Prints", compras: [
+            CompraArquivo(data: dia(2026, 12, 12).data, descricao: "SUPERMERCADO ALMEL", valorCentavos: 946),
+            CompraArquivo(data: dia(2026, 12, 13).data, descricao: "Limite convertido em saldo", valorCentavos: 224),
+            CompraArquivo(data: dia(2026, 12, 2).data, descricao: "Padaria", valorCentavos: 500)
+        ])
+        let p = Importador.previa(prints, hashArquivo: "p", cartao: cartao, ciclo: Competencia(ano: 2026, mes: 12),
+                                  estado: store.estado)
+        XCTAssertTrue(p.cicloPorItem)
+        XCTAssertEqual(p.itens.map(\.ciclo), [jan, jan, Competencia(ano: 2026, mes: 12)])
+        XCTAssertFalse(p.itens[0].marcadoPorPadrao, "parece com a compra do OFX")
+        XCTAssertTrue(p.itens[1].marcadoPorPadrao)
+        _ = store.confirmarImportacao(p, selecionados: Set(p.itens.filter(\.marcadoPorPadrao).map(\.id)))
+        XCTAssertEqual(store.estado.fatura(cartao: cartao.id, ciclo: jan).total, 946 + 224)
+    }
+
+    func testLimiteConvertidoNaoEResumo() {
+        XCTAssertFalse(LeitorPrints.ehResumo("Limite convertido em saldo"))
+        XCTAssertTrue(LeitorPrints.ehResumo("Limite disponível"))
+    }
+
+    func testParcelaSemJurosCalculadaPeloSaldo() {
+        var e = EstadoPessoal()
+        e.dividas = [Divida(credor: "App", tipo: .financeira, saldoBase: 60_000, dataBase: dia(2026, 12, 14),
+                            parcelasRestantes: 6, taxa: TaxaMensal(centesimos: 0)),
+                     Divida(credor: "Outra", tipo: .financeira, saldoBase: 10_000, dataBase: dia(2026, 12, 14),
+                            parcelasRestantes: 2, taxa: nil)]
+        XCTAssertEqual(e.situacao(e.dividas[0]).parcelaEfetiva, 10_000)
+        XCTAssertNil(e.situacao(e.dividas[1]).parcelaEfetiva)
+        XCTAssertEqual(e.compromissoMensal.caixa, 10_000)
+        XCTAssertEqual(e.dividasSemParcela, 1)
+        XCTAssertEqual(e.dividas[0].textoJuros, "sem juros")
+    }
+}

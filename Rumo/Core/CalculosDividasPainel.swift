@@ -13,6 +13,9 @@ struct SituacaoDivida: Hashable {
     var proximoVencimento: DiaCivil?
     var ultimoVencimento: DiaCivil?
     var pagamentos: [PagamentoDivida]
+    /// Parcela informada ou, sem juros, saldo dividido pelas restantes (exato, não estimado).
+    var parcelaEfetiva: Int?
+    var parcelaCalculada: Bool { divida.parcela == nil && parcelaEfetiva != nil }
 
     var quitada: Bool { divida.quitada || (saldo <= 0 && !saldoAConfirmar) }
 }
@@ -36,9 +39,14 @@ extension EstadoPessoal {
         if let proximo, let restantes, restantes > 0, let diaV = d.diaVencimento {
             ultimo = proximo.competencia.deslocar(restantes - 1).dia(diaV)
         }
-        return SituacaoDivida(divida: d, saldo: max(d.saldoBase - amortizado, 0), saldoAConfirmar: aConfirmar,
+        let saldo = max(d.saldoBase - amortizado, 0)
+        var parcela = d.parcela
+        if parcela == nil, d.taxa?.centesimos == 0 || d.tipo == .pessoa, let r = restantes, r > 0, saldo > 0 {
+            parcela = Dinheiro.dividir(saldo, em: r).first
+        }
+        return SituacaoDivida(divida: d, saldo: saldo, saldoAConfirmar: aConfirmar,
                               parcelasRestantes: restantes, proximoVencimento: (restantes ?? 1) > 0 ? proximo : nil,
-                              ultimoVencimento: ultimo, pagamentos: pags)
+                              ultimoVencimento: ultimo, pagamentos: pags, parcelaEfetiva: parcela)
     }
 
     /// Próximo vencimento: a partir do primeiro vencimento informado, avança uma competência por parcela paga.
@@ -54,6 +62,11 @@ extension EstadoPessoal {
 
     var dividasAtivas: [Divida] { dividas.filter { !$0.quitada } }
 
+    /// Dívidas com prazo, mas sem parcela conhecida (o "sai por mês" fica incompleto).
+    var dividasSemParcela: Int {
+        dividasAtivas.filter { situacao($0).parcelaEfetiva == nil && $0.parcelasRestantes != nil }.count
+    }
+
     var totalDevido: Int { dividasAtivas.reduce(0) { $0 + situacao($1).saldo } }
 
     /// Compromisso mensal contratado, separado entre folha e caixa.
@@ -61,7 +74,7 @@ extension EstadoPessoal {
         var folha = 0, caixa = 0
         for d in dividasAtivas {
             let s = situacao(d)
-            guard let p = d.parcela, (s.parcelasRestantes ?? 1) > 0, s.saldo > 0 || s.saldoAConfirmar else { continue }
+            guard let p = s.parcelaEfetiva, (s.parcelasRestantes ?? 1) > 0, s.saldo > 0 || s.saldoAConfirmar else { continue }
             if d.cobrancaEmFolha { folha += p } else { caixa += p }
         }
         return (folha, caixa)

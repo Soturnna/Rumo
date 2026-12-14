@@ -88,6 +88,11 @@ struct DiaCivil: Codable, Hashable, Comparable, CustomStringConvertible {
         CalendarioRumo.sp.date(from: DateComponents(year: ano, month: mes, day: dia, hour: 12)) ?? Date()
     }
 
+    /// Dias de `self` até `outro` (positivo se `outro` é depois).
+    func dias(ate outro: DiaCivil) -> Int {
+        CalendarioRumo.sp.dateComponents([.day], from: data, to: outro.data).day ?? 0
+    }
+
     func somandoDias(_ n: Int) -> DiaCivil {
         DiaCivil(CalendarioRumo.sp.date(byAdding: .day, value: n, to: data) ?? data)
     }

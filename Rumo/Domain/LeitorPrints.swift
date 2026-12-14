@@ -251,6 +251,8 @@ enum LeitorPrints {
     /// Linhas de resumo da tela, que não são compras.
     static func ehResumo(_ texto: String) -> Bool {
         let t = TextMatch.dobrar(texto)
+        // "Limite convertido em saldo" (Nubank) é uma cobrança no cartão, não um resumo.
+        if t.contains("convertido") { return false }
         let chaves = ["total", "limite", "saldo", "minimo", "disponivel", "fatura", "vencimento",
                       "fechamento", "pagamento", "pagto", "pagar ", "valor a pagar"]
         return chaves.contains { t.contains($0) }
