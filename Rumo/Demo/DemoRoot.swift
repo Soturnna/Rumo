@@ -57,6 +57,7 @@ struct DemoRootView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 BarraAbasRumo(destino: $destino)
                     .padding(.horizontal, RumoEspaco.margem)
+                    .padding(.top, RumoEspaco.p)
                     .padding(.bottom, 4)
             }
         }
@@ -76,20 +77,21 @@ struct DemoRootView: View {
 }
 
 /// Barra flutuante de vidro com os cinco destinos.
-/// O destino aberto mostra ícone e nome; os outros, só o ícone (com nome no VoiceOver).
+/// Cinco espaços iguais (nada escapa da barra): ícone com o nome embaixo;
+/// o destino aberto ganha o fundo verde.
 struct BarraAbasRumo: View {
     @Binding var destino: DestinoRumo
     @Environment(\.accessibilityReduceMotion) private var reduzirMovimento
     @Environment(\.dynamicTypeSize) private var tamanhoTexto
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(DestinoRumo.allCases) { d in
                 botao(d)
             }
         }
         .padding(6)
-        .vidroClaro(34)
+        .vidroClaro(32)
     }
 
     private func botao(_ d: DestinoRumo) -> some View {
@@ -101,24 +103,25 @@ struct BarraAbasRumo: View {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { destino = d }
             }
         } label: {
-            HStack(spacing: 6) {
+            VStack(spacing: 3) {
                 Image(systemName: d.icone)
                     .font(.system(size: 18, weight: .semibold))
-                if ativo && !tamanhoTexto.isAccessibilitySize {
+                    .frame(height: 22)
+                if !tamanhoTexto.isAccessibilitySize {
                     Text(d.rawValue)
-                        .font(.footnote.weight(.semibold))
+                        .font(.system(size: 10, weight: ativo ? .semibold : .medium))
                         .lineLimit(1)
-                        .fixedSize()
+                        .minimumScaleFactor(0.7)
                 }
             }
-            .foregroundStyle(ativo ? .white : RumoCor.texto)
-            .frame(minWidth: 44, minHeight: 48)
-            .padding(.horizontal, ativo ? 12 : 4)
-            .frame(maxWidth: ativo ? nil : .infinity)
+            .foregroundStyle(ativo ? Color.white : RumoCor.texto)
+            .frame(maxWidth: .infinity, minHeight: 52)
             .background {
-                if ativo { Capsule().fill(RumoCor.destaque) }
+                if ativo {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous).fill(RumoCor.destaque)
+                }
             }
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(d.rawValue)

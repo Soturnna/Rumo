@@ -6,8 +6,7 @@ struct TelaAssistente: View {
     @State private var aviso: String?
 
     var body: some View {
-        VStack(spacing: 0) {
-            TelaRolavel {
+        TelaRolavel {
                 CabecalhoRumo(titulo: "Assistente", subtitulo: "Pergunte ou peça um lançamento") {
                     SeloExemplo()
                 }
@@ -30,9 +29,10 @@ struct TelaAssistente: View {
                         .buttonStyle(.plain)
                     }
                 }
-            }
-            barraDigitar
         }
+        // A caixa de texto fica numa faixa própria acima da barra de abas:
+        // o conteúdo rola por baixo dela e nada fica encoberto.
+        .safeAreaInset(edge: .bottom, spacing: 0) { barraDigitar }
         .overlay(alignment: .top) { AvisoDemo(texto: $aviso) }
     }
 
@@ -93,7 +93,27 @@ struct TelaAssistente: View {
             .accessibilityLabel("Enviar (demonstração)")
         }
         .padding(.horizontal, RumoEspaco.margem)
-        .padding(.bottom, RumoEspaco.p)
+        .padding(.top, 10)
+        .padding(.bottom, 10)
+        .background(FaixaFosca())
+    }
+}
+
+/// Faixa fosca atrás da caixa de texto, que se dissolve para cima.
+private struct FaixaFosca: View {
+    @Environment(\.accessibilityReduceTransparency) private var semTransparencia
+
+    var body: some View {
+        Group {
+            if semTransparencia {
+                RumoCor.fundo
+            } else {
+                Rectangle().fill(.ultraThinMaterial)
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                                 .init(color: .black, location: 0.35)],
+                                         startPoint: .top, endPoint: .bottom))
+            }
+        }
     }
 }
 
