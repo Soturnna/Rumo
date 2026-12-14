@@ -1,13 +1,48 @@
 import SwiftUI
 
-/// Ponto de entrada da Etapa 01: só o protótipo visual, com dados de exemplo.
-/// Não abre cofre, rede, sensores nem pede permissões.
+/// Ponto de entrada. O cofre abre no início; o conteúdo só aparece depois do Face ID.
 @main
 struct RumoApp: App {
+    @StateObject private var store = RumoStore.principal()
+    @StateObject private var lock = AppLock()
+
     var body: some Scene {
         WindowGroup {
-            DemoRootView()
+            RaizRumo()
+                .environmentObject(store)
+                .environmentObject(lock)
                 .preferredColorScheme(.light)
+        }
+    }
+}
+
+/// Camadas: app → cofre bloqueado → Face ID → capa de privacidade (fora de foco).
+struct RaizRumo: View {
+    @EnvironmentObject private var store: RumoStore
+    @EnvironmentObject private var lock: AppLock
+    @Environment(\.scenePhase) private var fase
+
+    var body: some View {
+        ZStack {
+            if let motivo = store.bloqueio {
+                TelaCofreBloqueado(motivo: motivo)
+            } else {
+                DemoRootView()
+            }
+            if lock.isLocked {
+                TelaBloqueio()
+                    .transition(.opacity)
+            }
+            // Fora de foco (app switcher, central de controle): nada fica visível.
+            if fase != .active && !lock.isLocked {
+                CapaPrivacidade()
+            }
+        }
+        .onChange(of: fase) { _, nova in lock.handleScenePhase(nova) }
+        .alert("Atenção", isPresented: Binding(get: { store.erro != nil }, set: { if !$0 { store.erro = nil } })) {
+            Button("OK", role: .cancel) { store.erro = nil }
+        } message: {
+            Text(store.erro ?? "")
         }
     }
 }
@@ -55,10 +90,13 @@ struct DemoRootView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                BarraAbasRumo(destino: $destino)
-                    .padding(.horizontal, RumoEspaco.margem)
-                    .padding(.top, RumoEspaco.p)
-                    .padding(.bottom, 4)
+                VStack(spacing: 8) {
+                    AvisoDesfazer()
+                    BarraAbasRumo(destino: $destino)
+                }
+                .padding(.horizontal, RumoEspaco.margem)
+                .padding(.top, RumoEspaco.p)
+                .padding(.bottom, 4)
             }
         }
         .tint(RumoCor.destaque)

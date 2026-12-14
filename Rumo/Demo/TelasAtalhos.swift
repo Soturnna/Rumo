@@ -1,88 +1,284 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Importar
 
-/// Importar: arquivo OFX/CSV, prints de fatura ou de dívida e prévia. Nada é lido nem gravado.
+/// Importar a fatura do cartão por OFX ou CSV: lê no iPhone, mostra a prévia e só grava ao confirmar.
 struct TelaImportar: View {
     let fechar: () -> Void
+    @EnvironmentObject private var store: RumoStore
+
+    @State private var cartaoID: UUID?
+    @State private var escolhendoArquivo = false
+    @State private var arquivo: FaturaArquivo?
+    @State private var hashArquivo: String?
+    @State private var previa: PreviaImportacao?
+    @State private var selecionados: Set<UUID> = []
+    @State private var erro: String?
+    @State private var novoCartao = false
+    @State private var confirmar = false
+    @State private var loteParaDesfazer: LoteImportacao?
     @State private var aviso: String?
+
+    private var e: EstadoPessoal { store.estado }
+    private var cartao: Cartao? { e.cartao(cartaoID) }
 
     var body: some View {
         TelaRolavel {
             CabecalhoFolha(titulo: "Importar", fechar: fechar)
-            if Amostras.ativas { HStack { SeloExemplo(); Spacer() } }
 
-            Group {
-                opcao(icone: "doc.text", titulo: "Arquivo da fatura", detalhe: "OFX ou CSV exportado pelo banco")
-                opcao(icone: "photo.on.rectangle", titulo: "Prints da fatura", detalhe: "Para bancos que não exportam arquivo")
-                opcao(icone: "doc.text.viewfinder", titulo: "Print de uma dívida", detalhe: "O app preenche os campos para você conferir")
-            }
-            .desligado(!Amostras.ativas)
-
-            if Amostras.ativas {
-                previa
+            if e.cartoesAtivos.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Cadastre o cartão primeiro").font(.headline).foregroundStyle(RumoCor.texto)
+                    Text("A fatura entra num cartão, com o dia de fechamento e de vencimento dele.")
+                        .font(.subheadline).foregroundStyle(RumoCor.secundario)
+                    BotaoPilula(titulo: "Cadastrar cartão", icone: "plus", estilo: .verde) { novoCartao = true }
+                }
+                .cartaoRumo()
             } else {
-                Text("A importação ainda não está ligada. Nenhum arquivo ou foto é aberto.")
-                    .font(.footnote).foregroundStyle(RumoCor.secundario)
+                TituloSecaoRumo(titulo: "1. Cartão")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(e.cartoesAtivos) { c in
+                            PilulaFiltro(titulo: c.apelido, selecionado: cartaoID == c.id) {
+                                cartaoID = c.id
+                                remontar(ciclo: nil)
+                            }
+                        }
+                    }
+                }
+
+                TituloSecaoRumo(titulo: "2. Arquivo")
+                Button { escolhendoArquivo = true } label: {
+                    HStack(spacing: 12) {
+                        IconeLista(icone: "doc.text")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(arquivo?.nomeArquivo ?? "Escolher arquivo da fatura").font(.body.weight(.medium)).foregroundStyle(RumoCor.texto)
+                            Text("OFX ou CSV exportado pelo app do banco").font(.footnote).foregroundStyle(RumoCor.secundario)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote).foregroundStyle(RumoCor.apagado).accessibilityHidden(true)
+                    }
+                    .padding(14)
+                    .vidroClaro(22)
+                }
+                .buttonStyle(.plain)
+                .disabled(cartaoID == nil)
+
+                Group {
+                    opcaoFutura(icone: "photo.on.rectangle", titulo: "Prints da fatura", etapa: "Etapa 08")
+                    opcaoFutura(icone: "doc.text.viewfinder", titulo: "Print de uma dívida", etapa: "Etapa 12")
+                }
+                .desligado()
+
+                if let erro {
+                    Label(erro, systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline).foregroundStyle(RumoCor.erro)
+                }
+
+                if let previa, let cartao {
+                    secaoPrevia(previa, cartao: cartao)
+                }
+
+                lotes
             }
         }
         .overlay(alignment: .top) { AvisoDemo(texto: $aviso) }
+        .onAppear { if cartaoID == nil { cartaoID = e.cartoesAtivos.first?.id } }
+        .fileImporter(isPresented: $escolhendoArquivo,
+                      allowedContentTypes: [UTType(filenameExtension: "ofx") ?? .data, .commaSeparatedText, .plainText, .data]) { resultado in
+            abrir(resultado)
+        }
+        .sheet(isPresented: $novoCartao) { EditorCartao() }
+        .confirmationDialog("Importar \(selecionados.count) itens?", isPresented: $confirmar, titleVisibility: .visible) {
+            Button("Importar") { gravar() }
+        } message: {
+            if let previa { Text("Total líquido: \(Dinheiro.texto(previa.liquido(selecionados))). Dá para desfazer esta importação depois.") }
+        }
+        .confirmationDialog("Desfazer esta importação?", isPresented: Binding(get: { loteParaDesfazer != nil },
+                                                                              set: { if !$0 { loteParaDesfazer = nil } }),
+                            titleVisibility: .visible) {
+            Button("Desfazer", role: .destructive) {
+                if let l = loteParaDesfazer { store.desfazerLote(l.id) }
+                loteParaDesfazer = nil
+            }
+        } message: {
+            Text("Só os itens trazidos por este arquivo saem. O que você lançou à mão fica.")
+        }
     }
+
+    private func opcaoFutura(icone: String, titulo: String, etapa: String) -> some View {
+        HStack(spacing: 12) {
+            IconeLista(icone: icone)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titulo).font(.body.weight(.medium)).foregroundStyle(RumoCor.texto)
+                Text("Chega na \(etapa)").font(.footnote).foregroundStyle(RumoCor.secundario)
+            }
+            Spacer()
+        }
+        .padding(14)
+        .vidroClaro(22)
+    }
+
+    // MARK: Leitura
+
+    private func abrir(_ resultado: Result<URL, Error>) {
+        erro = nil
+        guard case .success(let url) = resultado else { return }
+        let liberado = url.startAccessingSecurityScopedResource()
+        defer { if liberado { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let dados = try Data(contentsOf: url)
+            let lido = try LeitorFatura.ler(dados, nomeArquivo: url.lastPathComponent)
+            arquivo = lido
+            hashArquivo = Importador.hash(dados)
+            remontar(ciclo: nil)
+        } catch {
+            arquivo = nil
+            previa = nil
+            self.erro = (error as? LocalizedError)?.errorDescription ?? "Não consegui ler este arquivo."
+        }
+    }
+
+    /// Recalcula a prévia (ao trocar cartão, ciclo ou arquivo). Nada é gravado aqui.
+    private func remontar(ciclo: Competencia?) {
+        guard let arquivo, let hashArquivo, let cartao else { previa = nil; return }
+        let c = ciclo
+            ?? arquivo.mesSugerido.flatMap { Competencia(texto: $0) }.map { Ciclo.cicloQueVenceEm($0, cartao: cartao) }
+            ?? e.cicloAtual(cartao: cartao)
+        let p = Importador.previa(arquivo, hashArquivo: hashArquivo, cartao: cartao, ciclo: c, estado: e)
+        previa = p
+        selecionados = Set(p.itens.filter(\.marcadoPorPadrao).map(\.id))
+    }
+
+    private func gravar() {
+        guard let previa else { return }
+        if store.confirmarImportacao(previa, selecionados: selecionados) {
+            aviso = "Fatura importada: \(selecionados.count) itens."
+            arquivo = nil
+            hashArquivo = nil
+            self.previa = nil
+            selecionados = []
+        }
+    }
+
+    // MARK: Prévia
 
     @ViewBuilder
-    private var previa: some View {
+    private func secaoPrevia(_ previa: PreviaImportacao, cartao: Cartao) -> some View {
+        TituloSecaoRumo(titulo: "3. Conferir", detalhe: "\(previa.itens.count) linhas · \(previa.formato)")
 
-            TituloSecaoRumo(titulo: "Prévia", detalhe: "3 compras")
-            VStack(spacing: 0) {
-                ForEach(Array(Amostras.previaImportacao.enumerated()), id: \.offset) { i, item in
-                    HStack {
-                        Text(item.0).foregroundStyle(RumoCor.texto)
-                        Spacer()
-                        Text(DinheiroDemo.texto(item.1)).font(.body.monospacedDigit()).foregroundStyle(RumoCor.texto)
-                    }
-                    .frame(minHeight: 48)
-                    .accessibilityElement(children: .combine)
-                    if i < Amostras.previaImportacao.count - 1 {
-                        Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                    }
+        if previa.arquivoJaImportado {
+            Label("Este arquivo já foi importado neste cartão. Nada vem marcado para não duplicar.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline).foregroundStyle(RumoCor.alerta)
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 18).fill(RumoCor.alertaFundo))
+        }
+
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Fatura", selection: Binding(get: { previa.ciclo }, set: { remontar(ciclo: $0) })) {
+                ForEach(-3...2, id: \.self) { d in
+                    let c = e.cicloAtual(cartao: cartao).deslocar(d)
+                    Text("Fatura de \(c.nome) (vence \(Ciclo.vencimento(c, cartao: cartao).curto))").tag(c)
                 }
-                Divider().overlay(RumoCor.bordaOpaca)
-                HStack {
-                    Text("Total lido").fontWeight(.semibold).foregroundStyle(RumoCor.texto)
-                    Spacer()
-                    Text(DinheiroDemo.texto(Amostras.previaImportacao.reduce(0) { $0 + $1.1 }))
-                        .fontWeight(.semibold).monospacedDigit().foregroundStyle(RumoCor.texto)
+            }
+            .pickerStyle(.menu)
+            .tint(RumoCor.destaque)
+            HStack { Text("Compras"); Spacer(); Text(Dinheiro.texto(previa.totalCompras)).monospacedDigit() }
+            HStack { Text("Estornos"); Spacer(); Text(Dinheiro.texto(-previa.totalEstornos)).monospacedDigit() }
+            Divider()
+            HStack {
+                Text("Selecionado (\(selecionados.count))").fontWeight(.semibold)
+                Spacer()
+                Text(Dinheiro.texto(previa.liquido(selecionados))).fontWeight(.semibold).monospacedDigit()
+            }
+            if previa.liquido(selecionados) != previa.liquido {
+                Text("Diferença para o arquivo inteiro: \(Dinheiro.texto(previa.liquido - previa.liquido(selecionados))). Confira os itens desmarcados.")
+                    .font(.footnote).foregroundStyle(RumoCor.alerta)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(RumoCor.texto)
+        .cartaoRumo(24)
+
+        VStack(spacing: 0) {
+            ForEach(previa.itens) { item in
+                Button {
+                    if selecionados.contains(item.id) { selecionados.remove(item.id) } else { selecionados.insert(item.id) }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: selecionados.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(selecionados.contains(item.id) ? RumoCor.destaque : RumoCor.apagado)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.descricao + (item.rotuloParcela.map { " \($0)" } ?? ""))
+                                .font(.subheadline.weight(.medium)).foregroundStyle(RumoCor.texto).lineLimit(1)
+                            Text(rotulo(item)).font(.caption).foregroundStyle(cor(item))
+                        }
+                        Spacer(minLength: 8)
+                        Text(Dinheiro.texto(-item.valor, sinal: true))
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(item.ehEstorno ? RumoCor.destaque : RumoCor.texto)
+                    }
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: 52)
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selecionados.contains(item.id) ? AccessibilityTraits.isSelected : AccessibilityTraits())
+                if item.id != previa.itens.last?.id { Divider().overlay(RumoCor.bordaOpaca.opacity(0.6)) }
             }
-            .padding(.horizontal, 16)
-            .vidroClaro(26)
+        }
+        .padding(.horizontal, 16)
+        .vidroClaro(26)
 
-            Text("Confira o total com o app do banco antes de importar.")
-                .font(.footnote).foregroundStyle(RumoCor.secundario)
-
-            BotaoPilula(titulo: "Importar 3 compras", icone: "square.and.arrow.down", estilo: .verde) {
-                aviso = "Demonstração: nada foi importado. A importação chega na Etapa 7."
-            }
+        BotaoPilula(titulo: "Importar \(selecionados.count) itens", icone: "square.and.arrow.down", estilo: .verde) {
+            confirmar = true
+        }
+        .disabled(selecionados.isEmpty)
     }
 
-    private func opcao(icone: String, titulo: String, detalhe: String) -> some View {
-        Button { aviso = "Demonstração: nenhum arquivo ou foto é aberto nesta etapa." } label: {
-            HStack(spacing: 12) {
-                IconeLista(icone: icone)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(titulo).font(.body.weight(.medium)).foregroundStyle(RumoCor.texto)
-                    Text(detalhe).font(.footnote).foregroundStyle(RumoCor.secundario)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(RumoCor.apagado).accessibilityHidden(true)
-            }
-            .padding(14)
-            .vidroClaro(22)
+    private func rotulo(_ item: ItemPrevia) -> String {
+        let base = item.dia.description + (item.ehEstorno ? " · estorno" : "")
+        switch item.situacao {
+        case .nova: return base
+        case .possivelDuplicata(let motivo): return "\(base) · \(motivo)"
+        case .arquivoRepetido: return "\(base) · arquivo já importado"
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+    }
+
+    private func cor(_ item: ItemPrevia) -> Color {
+        item.situacao == .nova ? RumoCor.secundario : RumoCor.alerta
+    }
+
+    // MARK: Lotes anteriores
+
+    @ViewBuilder
+    private var lotes: some View {
+        let ativos = e.lotes.filter { !$0.desfeito }.sorted { $0.importadoEm > $1.importadoEm }
+        if !ativos.isEmpty {
+            TituloSecaoRumo(titulo: "Importações anteriores")
+            VStack(spacing: 0) {
+                ForEach(ativos) { l in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(e.cartao(l.cartaoID)?.apelido ?? "Cartão") · fatura de \(l.ciclo.curto)")
+                                .font(.subheadline.weight(.medium)).foregroundStyle(RumoCor.texto)
+                            Text("\(l.quantidade) itens · \(Dinheiro.texto(l.totalLiquido)) · \(l.formato)")
+                                .font(.caption).foregroundStyle(RumoCor.secundario)
+                        }
+                        Spacer()
+                        Button("Desfazer") { loteParaDesfazer = l }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(RumoCor.erro)
+                            .frame(minHeight: 44)
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+            .padding(.horizontal, 16)
+            .vidroClaro(24)
+        }
     }
 }
 
@@ -160,13 +356,20 @@ struct TelaRelatorio: View {
 
 // MARK: - Ajustes
 
-/// Ajustes: segurança, categorias, orçamento, chave e histórico, todos fictícios.
-/// Inclui a galeria de estados (vazio, carregando, erro, sucesso), só nesta etapa.
+/// Ajustes: segurança, contas, cartões, categorias e versão.
 struct TelaAjustes: View {
     let fechar: () -> Void
-    @State private var faceID = true
-    @State private var ocultar = false
+    @EnvironmentObject private var store: RumoStore
+    @EnvironmentObject private var lock: AppLock
+    @AppStorage(SettingsKey.requireAuth) private var exigirFaceID = true
     @State private var mostrarGaleria = false
+    @State private var editarConta: Conta?
+    @State private var novaConta = false
+    @State private var editarCartao: Cartao?
+    @State private var novoCartao = false
+    @State private var categorias = false
+
+    private var e: EstadoPessoal { store.estado }
 
     private var versao: String {
         let info = Bundle.main.infoDictionary
@@ -179,34 +382,53 @@ struct TelaAjustes: View {
     var body: some View {
         TelaRolavel {
             CabecalhoFolha(titulo: "Ajustes", fechar: fechar)
-            if Amostras.ativas {
-                HStack { SeloExemplo(); Spacer() }
-            } else {
-                Text("Estes ajustes passam a valer conforme cada recurso for ligado.")
-                    .font(.subheadline).foregroundStyle(RumoCor.secundario)
-            }
 
-            Group {
             grupo("Segurança") {
-                Toggle("Face ID ao abrir", isOn: $faceID)
+                Toggle("Face ID ao abrir", isOn: Binding(get: { exigirFaceID }, set: { novo in
+                    Task { _ = await lock.setRequireAuth(novo) }
+                }))
+                .frame(minHeight: 48)
                 Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                Toggle("Ocultar saldo", isOn: $ocultar)
+                Toggle("Ocultar saldo", isOn: Binding(get: { e.ocultarSaldo }, set: { store.definirOcultarSaldo($0) }))
+                    .frame(minHeight: 48)
+            }
+            Text("Desligar o Face ID pede o Face ID. Com ele ligado, o app pede de novo depois de 1 minuto fora.")
+                .font(.footnote).foregroundStyle(RumoCor.secundario)
+
+            grupo("Contas") {
+                ForEach(e.contas) { c in
+                    Button { editarConta = c } label: {
+                        linha(c.nome + (c.arquivada ? " (arquivada)" : ""),
+                              e.ocultarSaldo ? "R$ ••••" : Dinheiro.texto(e.saldo(conta: c.id)), icone: c.tipo.icone)
+                    }
+                    .buttonStyle(.plain)
+                    Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
+                }
+                Button { novaConta = true } label: { linha("Nova conta", "", icone: "plus") }.buttonStyle(.plain)
+            }
+            grupo("Cartões") {
+                ForEach(e.cartoes) { c in
+                    Button { editarCartao = c } label: {
+                        linha(c.apelido + (c.arquivado ? " (arquivado)" : ""), "fecha \(c.diaFechamento) · vence \(c.diaVencimento)",
+                              icone: "creditcard")
+                    }
+                    .buttonStyle(.plain)
+                    Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
+                }
+                Button { novoCartao = true } label: { linha("Novo cartão", "", icone: "plus") }.buttonStyle(.plain)
             }
             grupo("Organização") {
-                linha("Categorias", Amostras.ativas ? "12" : "—", icone: "tag")
-                Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                linha("Orçamento do mês", Amostras.ativas ? "R$ 1.000,00" : "—", icone: "chart.bar")
+                Button { categorias = true } label: {
+                    linha("Categorias", "\(e.categorias.filter { !$0.arquivada }.count)", icone: "tag")
+                }
+                .buttonStyle(.plain)
             }
             grupo("Assistente") {
-                linha("Chave do Gemini", "não cadastrada", icone: "key")
-                Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                linha("Histórico de envios", "0", icone: "clock.arrow.circlepath")
+                linha("Chave do Gemini", "desligado por enquanto", icone: "key")
             }
-            }
-            .desligado(!Amostras.ativas)
+            .desligado()
 
             #if DEBUG
-            // A galeria de estados existe só em builds de depuração.
             grupo("Protótipo") {
                 Button { mostrarGaleria = true } label: {
                     linha("Galeria de estados", "vazio, carregando, erro", icone: "square.grid.2x2")
@@ -222,6 +444,11 @@ struct TelaAjustes: View {
                 .padding(.top, 8)
         }
         .tint(RumoCor.destaque)
+        .sheet(item: $editarConta) { EditorConta(conta: $0) }
+        .sheet(isPresented: $novaConta) { EditorConta() }
+        .sheet(item: $editarCartao) { EditorCartao(cartao: $0) }
+        .sheet(isPresented: $novoCartao) { EditorCartao() }
+        .sheet(isPresented: $categorias) { ListaCategorias() }
         .sheet(isPresented: $mostrarGaleria) {
             ZStack {
                 FundoRumo()
@@ -249,12 +476,48 @@ struct TelaAjustes: View {
             Image(systemName: icone).foregroundStyle(RumoCor.destaque).frame(width: 24).accessibilityHidden(true)
             Text(rotulo).foregroundStyle(RumoCor.texto)
             Spacer()
-            Text(valor).foregroundStyle(RumoCor.secundario)
+            Text(valor).foregroundStyle(RumoCor.secundario).monospacedDigit()
             Image(systemName: "chevron.right").font(.footnote).foregroundStyle(RumoCor.apagado).accessibilityHidden(true)
         }
         .frame(minHeight: 48)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Lista de categorias: criar, renomear e arquivar (o histórico continua ligado).
+struct ListaCategorias: View {
+    @EnvironmentObject private var store: RumoStore
+    @Environment(\.dismiss) private var fechar
+    @State private var editar: Categoria?
+    @State private var nova = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach([Categoria.Tipo.gasto, .entrada], id: \.self) { tipo in
+                    Section(tipo == .gasto ? "Gastos" : "Entradas") {
+                        ForEach(store.estado.categorias.filter { $0.tipo == tipo }) { c in
+                            Button { editar = c } label: {
+                                Label(c.nome + (c.arquivada ? " (arquivada)" : ""), systemImage: c.icone)
+                                    .foregroundStyle(c.arquivada ? RumoCor.apagado : RumoCor.texto)
+                            }
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(FundoRumo())
+            .navigationTitle("Categorias")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Fechar") { fechar() } }
+                ToolbarItem(placement: .primaryAction) { Button("Nova") { nova = true } }
+            }
+            .sheet(item: $editar) { EditorCategoria(categoria: $0) }
+            .sheet(isPresented: $nova) { EditorCategoria() }
+        }
+        .tint(RumoCor.destaque)
     }
 }
 

@@ -1,0 +1,334 @@
+import Foundation
+import SwiftUI
+
+/// Erros que a pessoa vê (sempre em português, sem detalhes técnicos).
+enum ErroRumo: LocalizedError, Equatable {
+    case cofreBloqueado
+    case naoSalvou
+    case valorInvalido
+    case semConta
+    case contasIguais
+    case naoEncontrado
+    case jaEfetivada
+
+    var errorDescription: String? {
+        switch self {
+        case .cofreBloqueado: return "O cofre está bloqueado. Nada pode ser gravado agora."
+        case .naoSalvou: return "Não consegui gravar no cofre. Nada foi alterado."
+        case .valorInvalido: return "Confira o valor."
+        case .semConta: return "Escolha uma conta."
+        case .contasIguais: return "Escolha duas contas diferentes."
+        case .naoEncontrado: return "Esse item não existe mais."
+        case .jaEfetivada: return "Esse compromisso já foi registrado."
+        }
+    }
+}
+
+/// Dono do estado. Toda mudança passa por `aplicar`: copia, muda, valida, grava no cofre
+/// e só então publica. Se a gravação falhar, nada muda. Cada mudança pode ser desfeita.
+@MainActor
+final class RumoStore: ObservableObject {
+    @Published private(set) var estado = EstadoPessoal()
+    @Published private(set) var bloqueio: MotivoBloqueio?
+    /// Última ação que dá para desfazer (aparece no aviso com o botão Desfazer).
+    @Published private(set) var ultimaAcao: String?
+    @Published var erro: String?
+
+    private let armazem: ArmazemEstado
+    private var pilhaDesfazer: [(descricao: String, antes: EstadoPessoal)] = []
+    private let hoje: () -> DiaCivil
+
+    init(armazem: ArmazemEstado, hoje: @escaping () -> DiaCivil = { .hoje() }) {
+        self.armazem = armazem
+        self.hoje = hoje
+        switch armazem.carregar() {
+        case .novo: estado = EstadoPessoal()
+        case .ok(let e): estado = e
+        case .bloqueado(let motivo): bloqueio = motivo
+        }
+        if bloqueio == nil { completarSeriesSilencioso() }
+    }
+
+    static func principal() -> RumoStore { RumoStore(armazem: ArmazemCofre()) }
+
+    // MARK: Núcleo
+
+    @discardableResult
+    func aplicar(_ descricao: String, desfazivel: Bool = true, _ mudanca: (inout EstadoPessoal) throws -> Void) -> Bool {
+        guard bloqueio == nil else { erro = ErroRumo.cofreBloqueado.errorDescription; return false }
+        var novo = estado
+        do {
+            try mudanca(&novo)
+        } catch {
+            erro = (error as? LocalizedError)?.errorDescription ?? ErroRumo.naoSalvou.errorDescription
+            return false
+        }
+        guard novo != estado else { return true }
+        do {
+            try armazem.salvar(novo)
+        } catch {
+            erro = ErroRumo.naoSalvou.errorDescription
+            return false
+        }
+        if desfazivel {
+            pilhaDesfazer.append((descricao, estado))
+            if pilhaDesfazer.count > 30 { pilhaDesfazer.removeFirst() }
+            ultimaAcao = descricao
+        }
+        estado = novo
+        return true
+    }
+
+    var podeDesfazer: Bool { !pilhaDesfazer.isEmpty }
+
+    func desfazer() {
+        guard let ultimo = pilhaDesfazer.last, bloqueio == nil else { return }
+        do {
+            try armazem.salvar(ultimo.antes)
+        } catch {
+            erro = ErroRumo.naoSalvou.errorDescription
+            return
+        }
+        pilhaDesfazer.removeLast()
+        estado = ultimo.antes
+        ultimaAcao = nil
+    }
+
+    func esquecerAviso() { ultimaAcao = nil }
+
+    // MARK: Preferências
+
+    func definirOcultarSaldo(_ valor: Bool) {
+        aplicar(valor ? "Saldo oculto" : "Saldo visível", desfazivel: false) { $0.ocultarSaldo = valor }
+    }
+
+    // MARK: Contas
+
+    func salvarConta(_ conta: Conta) {
+        aplicar("Conta \(conta.nome) salva") { e in
+            guard !conta.nome.trimmingCharacters(in: .whitespaces).isEmpty else { throw ErroRumo.valorInvalido }
+            if let i = e.contas.firstIndex(where: { $0.id == conta.id }) { e.contas[i] = conta } else { e.contas.append(conta) }
+        }
+    }
+
+    // MARK: Categorias
+
+    func salvarCategoria(_ categoria: Categoria) {
+        aplicar("Categoria \(categoria.nome) salva") { e in
+            let nome = categoria.nome.trimmingCharacters(in: .whitespaces)
+            guard !nome.isEmpty else { throw ErroRumo.valorInvalido }
+            var c = categoria
+            c.nome = nome
+            // Renomear mantém o id: os lançamentos continuam ligados.
+            if let i = e.categorias.firstIndex(where: { $0.id == c.id }) { e.categorias[i] = c } else { e.categorias.append(c) }
+        }
+    }
+
+    // MARK: Lançamentos
+
+    func salvarLancamento(_ l: Lancamento) {
+        aplicar(l.direcao == .entrada ? "Entrada registrada" : "Gasto registrado") { e in
+            guard l.valor > 0, l.valor <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
+            guard e.conta(l.contaID) != nil else { throw ErroRumo.semConta }
+            if let i = e.lancamentos.firstIndex(where: { $0.id == l.id }) {
+                var atualizado = l
+                // A origem e os vínculos não mudam pela edição.
+                let antigo = e.lancamentos[i]
+                atualizado.origem = antigo.origem
+                atualizado.transferenciaID = antigo.transferenciaID
+                atualizado.previsaoID = antigo.previsaoID
+                atualizado.pagamentoFaturaID = antigo.pagamentoFaturaID
+                e.lancamentos[i] = atualizado
+            } else {
+                e.lancamentos.append(l)
+            }
+        }
+    }
+
+    func excluirLancamento(_ id: UUID) {
+        aplicar("Lançamento excluído") { e in
+            guard let l = e.lancamentos.first(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
+            if let t = l.transferenciaID {
+                e.lancamentos.removeAll { $0.transferenciaID == t }
+            } else if let p = l.pagamentoFaturaID {
+                e.lancamentos.removeAll { $0.id == id }
+                e.pagamentosFatura.removeAll { $0.id == p }
+            } else {
+                e.lancamentos.removeAll { $0.id == id }
+            }
+            // Se veio de uma previsão, ela volta a ficar pendente.
+            if let p = l.previsaoID, let i = e.previsoes.firstIndex(where: { $0.id == p }) {
+                e.previsoes[i].estado = .pendente
+                e.previsoes[i].lancamentoID = nil
+            }
+        }
+    }
+
+    /// Transferência entre contas próprias: duas pontas gravadas juntas, fora de receitas e despesas.
+    func transferir(de origem: UUID, para destino: UUID, valor: Int, dia: DiaCivil, nota: String? = nil) {
+        aplicar("Transferência registrada") { e in
+            guard valor > 0, valor <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
+            guard origem != destino else { throw ErroRumo.contasIguais }
+            guard let a = e.conta(origem), let b = e.conta(destino) else { throw ErroRumo.semConta }
+            let t = UUID()
+            e.lancamentos.append(Lancamento(direcao: .saida, valor: valor, dia: dia, contaID: a.id, forma: .transferencia,
+                                            categoriaID: nil, descricao: "Para \(b.nome)", nota: nota,
+                                            origem: .transferencia, transferenciaID: t))
+            e.lancamentos.append(Lancamento(direcao: .entrada, valor: valor, dia: dia, contaID: b.id, forma: .transferencia,
+                                            categoriaID: nil, descricao: "De \(a.nome)", nota: nota,
+                                            origem: .transferencia, transferenciaID: t))
+        }
+    }
+
+    // MARK: Agenda
+
+    func salvarPrevisao(_ p: Previsao) {
+        aplicar("Compromisso agendado") { e in
+            guard p.valor > 0, p.valor <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
+            if let i = e.previsoes.firstIndex(where: { $0.id == p.id }) {
+                guard e.previsoes[i].estado == .pendente else { throw ErroRumo.jaEfetivada }
+                e.previsoes[i] = p
+            } else {
+                e.previsoes.append(p)
+            }
+        }
+    }
+
+    func criarSerie(_ s: SerieMensal) {
+        aplicar("Compromisso mensal criado") { e in
+            guard s.valor > 0, s.valor <= Dinheiro.maximo, (1...31).contains(s.diaAncora) else { throw ErroRumo.valorInvalido }
+            e.series.append(s)
+            Self.completarSeries(&e, hoje: hoje())
+        }
+    }
+
+    func encerrarSerie(_ id: UUID) {
+        aplicar("Repetição encerrada") { e in
+            guard let i = e.series.firstIndex(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
+            e.series[i].encerrada = true
+            let d = hoje()
+            // Pendentes futuras da série são canceladas; as passadas ficam para você decidir.
+            for j in e.previsoes.indices where e.previsoes[j].serieID == id && e.previsoes[j].estado == .pendente && e.previsoes[j].dia > d {
+                e.previsoes[j].estado = .cancelada
+            }
+        }
+    }
+
+    /// Registra o que de fato aconteceu: cria o lançamento com o valor e a data reais.
+    /// Chamar duas vezes não duplica.
+    @discardableResult
+    func efetivar(_ previsaoID: UUID, valor: Int, dia: DiaCivil, contaID: UUID, forma: FormaPagamento) -> Bool {
+        if let p = estado.previsoes.first(where: { $0.id == previsaoID }), p.estado == .efetivada { return true }
+        return aplicar("Compromisso registrado") { e in
+            guard let i = e.previsoes.firstIndex(where: { $0.id == previsaoID }) else { throw ErroRumo.naoEncontrado }
+            guard e.previsoes[i].estado == .pendente else { throw ErroRumo.jaEfetivada }
+            guard valor > 0, valor <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
+            guard e.conta(contaID) != nil else { throw ErroRumo.semConta }
+            let p = e.previsoes[i]
+            let l = Lancamento(direcao: p.direcao, valor: valor, dia: dia, contaID: contaID, forma: forma,
+                               categoriaID: p.categoriaID, descricao: p.descricao, origem: .previsao, previsaoID: p.id)
+            e.lancamentos.append(l)
+            e.previsoes[i].estado = .efetivada
+            e.previsoes[i].lancamentoID = l.id
+        }
+    }
+
+    func cancelarPrevisao(_ id: UUID) {
+        aplicar("Compromisso cancelado") { e in
+            guard let i = e.previsoes.firstIndex(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
+            guard e.previsoes[i].estado == .pendente else { throw ErroRumo.jaEfetivada }
+            e.previsoes[i].estado = .cancelada
+        }
+    }
+
+    private func completarSeriesSilencioso() {
+        var copia = estado
+        Self.completarSeries(&copia, hoje: hoje())
+        if copia != estado, (try? armazem.salvar(copia)) != nil { estado = copia }
+    }
+
+    /// Garante uma previsão por série e competência, do início até 12 meses à frente.
+    /// Canceladas não voltam: a chave (série, competência) continua ocupada.
+    static func completarSeries(_ e: inout EstadoPessoal, hoje: DiaCivil) {
+        let limite = hoje.competencia.deslocar(12)
+        for s in e.series where !s.encerrada {
+            var c = s.inicio
+            let fim = min(s.fim ?? limite, limite)
+            while c <= fim {
+                let existe = e.previsoes.contains { $0.serieID == s.id && $0.competencia == c }
+                if !existe {
+                    e.previsoes.append(Previsao(direcao: s.direcao, valor: s.valor, dia: c.dia(s.diaAncora),
+                                                descricao: s.descricao, contaID: s.contaID, categoriaID: s.categoriaID,
+                                                serieID: s.id))
+                }
+                c = c.deslocar(1)
+            }
+        }
+    }
+
+    // MARK: Cartões
+
+    func salvarCartao(_ c: Cartao) {
+        aplicar("Cartão \(c.apelido) salvo") { e in
+            guard !c.apelido.trimmingCharacters(in: .whitespaces).isEmpty,
+                  (1...31).contains(c.diaFechamento), (1...31).contains(c.diaVencimento) else { throw ErroRumo.valorInvalido }
+            if let i = e.cartoes.firstIndex(where: { $0.id == c.id }) { e.cartoes[i] = c } else { e.cartoes.append(c) }
+        }
+    }
+
+    func salvarCompra(_ compra: CompraCartao) {
+        aplicar(compra.tipo == .estorno ? "Estorno registrado" : "Compra no cartão registrada") { e in
+            guard compra.valorTotal > 0, compra.valorTotal <= Dinheiro.maximo,
+                  (1...48).contains(compra.parcelas) else { throw ErroRumo.valorInvalido }
+            guard e.cartao(compra.cartaoID) != nil else { throw ErroRumo.naoEncontrado }
+            if let i = e.compras.firstIndex(where: { $0.id == compra.id }) { e.compras[i] = compra } else { e.compras.append(compra) }
+        }
+    }
+
+    func excluirCompra(_ id: UUID) {
+        aplicar("Compra excluída") { e in
+            guard e.compras.contains(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
+            e.compras.removeAll { $0.id == id }
+        }
+    }
+
+    /// Move a compra para outro ciclo (quando o banco lançou numa fatura diferente).
+    func moverCompra(_ id: UUID, para ciclo: Competencia) {
+        aplicar("Compra movida para \(ciclo.nome)") { e in
+            guard let i = e.compras.firstIndex(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
+            e.compras[i].cicloInicial = ciclo
+        }
+    }
+
+    /// Pagar a fatura: o dinheiro sai da conta, a obrigação diminui, e nada vira consumo de novo.
+    func pagarFatura(cartaoID: UUID, ciclo: Competencia, valor: Int, dia: DiaCivil, contaID: UUID) {
+        aplicar("Pagamento da fatura registrado") { e in
+            guard valor > 0, valor <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
+            guard let cartao = e.cartao(cartaoID) else { throw ErroRumo.naoEncontrado }
+            guard e.conta(contaID) != nil else { throw ErroRumo.semConta }
+            let pagamentoID = UUID()
+            let l = Lancamento(direcao: .saida, valor: valor, dia: dia, contaID: contaID, forma: .boleto, categoriaID: nil,
+                               descricao: "Fatura \(cartao.apelido) · \(ciclo.curto)", origem: .pagamentoFatura,
+                               pagamentoFaturaID: pagamentoID)
+            e.lancamentos.append(l)
+            e.pagamentosFatura.append(PagamentoFatura(id: pagamentoID, cartaoID: cartaoID, ciclo: ciclo, valor: valor,
+                                                      dia: dia, contaID: contaID, lancamentoID: l.id))
+        }
+    }
+
+    // MARK: Importação
+
+    func confirmarImportacao(_ previa: PreviaImportacao, selecionados: Set<UUID>) -> Bool {
+        aplicar("Fatura importada (\(selecionados.count) itens)") { e in
+            try Importador.aplicar(previa, selecionados: selecionados, em: &e)
+        }
+    }
+
+    func desfazerLote(_ id: UUID) {
+        aplicar("Importação desfeita") { e in
+            guard let i = e.lotes.firstIndex(where: { $0.id == id }), !e.lotes[i].desfeito else { throw ErroRumo.naoEncontrado }
+            e.compras.removeAll { $0.loteID == id }
+            e.lotes[i].desfeito = true
+        }
+    }
+}

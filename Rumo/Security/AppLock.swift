@@ -1,7 +1,7 @@
 import SwiftUI
 import LocalAuthentication
 
-/// Bloqueio do app por Face ID (versão simplificada do AppLock do Fluxo).
+/// Bloqueio do app por Face ID.
 ///
 /// - Ao sair do app, uma tela opaca cobre tudo; voltar pede Face ID
 ///   (ou o código do iPhone, se o rosto não for reconhecido).
@@ -15,14 +15,23 @@ final class AppLock: ObservableObject {
     @Published private(set) var isAuthenticating = false
 
     /// Tempo em segundo plano antes de pedir o Face ID de novo.
-    static let graceSeconds: UInt64 = 60
+    nonisolated static let graceSeconds: UInt64 = 60
 
     private var backgroundedAt: UInt64?
     private var didAutoPrompt = false
+    /// Relógio monotônico em nanossegundos (trocável nos testes).
+    private let relogio: () -> UInt64
 
-    init() {
+    init(relogio: @escaping () -> UInt64 = AppLock.monotonicNow) {
+        self.relogio = relogio
         SettingsDefaults.register()
         isLocked = UserDefaults.standard.bool(forKey: SettingsKey.requireAuth)
+    }
+
+    /// Voltou depois de 60 segundos ou mais fora do app: pede o Face ID de novo.
+    nonisolated static func precisaBloquear(saiuEm: UInt64, voltouEm: UInt64) -> Bool {
+        guard voltouEm >= saiuEm else { return true }
+        return (voltouEm - saiuEm) / 1_000_000_000 >= graceSeconds
     }
 
     private var requireAuth: Bool { UserDefaults.standard.bool(forKey: SettingsKey.requireAuth) }
@@ -73,12 +82,11 @@ final class AppLock: ObservableObject {
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .background:
-            backgroundedAt = Self.monotonicNow()
+            backgroundedAt = relogio()
             didAutoPrompt = false
         case .active:
             if let since = backgroundedAt {
-                let elapsed = (Self.monotonicNow() - since) / 1_000_000_000
-                if requireAuth && elapsed >= Self.graceSeconds { isLocked = true }
+                if requireAuth && Self.precisaBloquear(saiuEm: since, voltouEm: relogio()) { isLocked = true }
                 backgroundedAt = nil
             }
             if isLocked && !didAutoPrompt {
@@ -93,7 +101,7 @@ final class AppLock: ObservableObject {
         }
     }
 
-    private static func monotonicNow() -> UInt64 {
+    nonisolated static func monotonicNow() -> UInt64 {
         clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
     }
 }

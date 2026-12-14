@@ -1,29 +1,52 @@
 import SwiftUI
 
-/// Início: saldo ocultável, Entrada/Gasto, cartão verde do mês, próximos compromissos e atalhos.
+/// Início: saldo (ocultável, guardado no cofre), Entrada/Gasto, resumo do mês e agenda.
 struct TelaInicio: View {
     let abrir: (AtalhoRumo) -> Void
     let irPara: (DestinoRumo) -> Void
 
-    @State private var ocultarSaldo = false
-    @State private var avisoDemo: String?
+    @EnvironmentObject private var store: RumoStore
+    @State private var folha: FolhaInicio?
+
+    enum FolhaInicio: Identifiable {
+        case conta, entrada, gasto, agendar, previsao(Previsao), pagar(Fatura)
+        var id: String {
+            switch self {
+            case .conta: return "conta"
+            case .entrada: return "entrada"
+            case .gasto: return "gasto"
+            case .agendar: return "agendar"
+            case .previsao(let p): return "p-\(p.id)"
+            case .pagar(let f): return "f-\(f.cartaoID)-\(f.ciclo)"
+            }
+        }
+    }
+
+    private var e: EstadoPessoal { store.estado }
+    private var oculto: Bool { e.ocultarSaldo }
 
     var body: some View {
         TelaRolavel {
             topo
             saldo
-            acoes
-            if Amostras.ativas {
-                CartaoGastoMes()
-                proximos
-                resumoDevoMeta
+            if e.contasAtivas.isEmpty {
+                primeiraConta
             } else {
-                EstadoVazioRumo(icone: "chart.bar",
-                                titulo: "Nenhum lançamento ainda",
-                                texto: "O gasto do mês, os compromissos e o resumo de dívidas e da mudança aparecem quando houver lançamentos.")
+                acoes
+                ResumoMes(estado: e, oculto: oculto)
+                agenda
             }
         }
-        .overlay(alignment: .top) { AvisoDemo(texto: $avisoDemo) }
+        .sheet(item: $folha) { f in
+            switch f {
+            case .conta: EditorConta()
+            case .entrada: EditorLancamento(direcao: .entrada, contaPadrao: e.contasAtivas.first?.id)
+            case .gasto: EditorLancamento(direcao: .saida, contaPadrao: e.contasAtivas.first?.id)
+            case .agendar: EditorPrevisao()
+            case .previsao(let p): DetalhePrevisao(previsao: p)
+            case .pagar(let fat): PagarFatura(fatura: fat)
+            }
+        }
     }
 
     private var topo: some View {
@@ -47,104 +70,170 @@ struct TelaInicio: View {
     private var saldo: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text("Saldo disponível")
+                Text("Saldo nas contas")
                     .font(.subheadline)
                     .foregroundStyle(RumoCor.secundario)
                 Button {
-                    ocultarSaldo.toggle()
+                    store.definirOcultarSaldo(!oculto)
                 } label: {
-                    Image(systemName: ocultarSaldo ? "eye.slash" : "eye")
+                    Image(systemName: oculto ? "eye.slash" : "eye")
                         .font(.subheadline)
                         .foregroundStyle(RumoCor.secundario)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(ocultarSaldo ? "Mostrar saldo" : "Ocultar saldo")
+                .accessibilityLabel(oculto ? "Mostrar saldo" : "Ocultar saldo")
                 Spacer()
-                if Amostras.ativas { SeloExemplo() }
             }
-            ValorGrande(centavos: Amostras.ativas ? Amostras.saldo : 0, oculto: ocultarSaldo, tamanho: 50)
-            if Amostras.ativas { variacao }
+            ValorGrande(centavos: e.saldoTotal, oculto: oculto, tamanho: 50)
+            if e.contasAtivas.count > 1 && !oculto {
+                Text(e.contasAtivas.map { "\($0.nome) \(Dinheiro.texto(e.saldo(conta: $0.id)))" }.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(RumoCor.secundario)
+            }
         }
         .padding(.vertical, RumoEspaco.p)
     }
 
-    private var variacao: some View {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
-                Text(ocultarSaldo ? "variação oculta" : "+R$ 412,60 neste mês")
-                    .font(.footnote.weight(.medium))
-            }
-            .foregroundStyle(RumoCor.destaque)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(RumoCor.destaqueClaro))
+    private var primeiraConta: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Comece pela sua conta")
+                .font(.headline).foregroundStyle(RumoCor.texto)
+            Text("Cadastre a conta corrente (e a carteira, se usar dinheiro vivo) com o saldo de hoje. A partir daí, cada entrada e cada gasto atualizam o saldo.")
+                .font(.subheadline).foregroundStyle(RumoCor.secundario)
+            BotaoPilula(titulo: "Cadastrar conta", icone: "plus", estilo: .verde) { folha = .conta }
+        }
+        .cartaoRumo()
     }
 
     private var acoes: some View {
         HStack(spacing: 12) {
-            BotaoPilula(titulo: "Entrada", icone: "arrow.down.left", estilo: .verde) {
-                avisoDemo = "Demonstração: o formulário de entrada chega na Etapa 4."
-            }
-            BotaoPilula(titulo: "Gasto", icone: "arrow.up.right", estilo: .escuro) {
-                avisoDemo = "Demonstração: o formulário de gasto chega na Etapa 4."
-            }
+            BotaoPilula(titulo: "Entrada", icone: "arrow.down.left", estilo: .verde) { folha = .entrada }
+            BotaoPilula(titulo: "Gasto", icone: "arrow.up.right", estilo: .escuro) { folha = .gasto }
         }
-        .desligado(!Amostras.ativas)
     }
 
-    private var proximos: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            TituloSecaoRumo(titulo: "Próximos compromissos", detalhe: "7 dias")
-            VStack(spacing: 0) {
-                ForEach(Array(Amostras.compromissos.enumerated()), id: \.element.id) { i, c in
-                    HStack(spacing: 12) {
-                        IconeLista(icone: c.icone)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(c.titulo).font(.body.weight(.medium)).foregroundStyle(RumoCor.texto)
-                            Text(c.detalhe).font(.footnote).foregroundStyle(RumoCor.secundario)
+    private var agenda: some View {
+        let hoje = DiaCivil.hoje()
+        let previsoes = Array(e.previsoesPendentes.prefix(6))
+        let faturas = e.faturasEmAberto(hoje: hoje)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                TituloSecaoRumo(titulo: "Agenda")
+                Button { folha = .agendar } label: {
+                    Label("Agendar", systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(RumoCor.destaque)
+                        .frame(minHeight: 44)
+                }
+                .padding(.top, 8)
+            }
+            if previsoes.isEmpty && faturas.isEmpty {
+                Text("Nada agendado. Agende o que você já sabe que vai pagar ou receber.")
+                    .font(.subheadline).foregroundStyle(RumoCor.secundario)
+                    .cartaoRumo(24)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(faturas, id: \.self) { f in
+                        Button { folha = .pagar(f) } label: {
+                            LinhaAgenda(icone: "creditcard",
+                                        titulo: "Fatura \(e.cartao(f.cartaoID)?.apelido ?? "")",
+                                        detalhe: "vence \(f.vencimento.rotulo(hoje: hoje).lowercased())",
+                                        valor: -f.aberto, vencido: f.vencimento < hoje, oculto: oculto)
                         }
-                        Spacer()
-                        Text(ocultarSaldo ? "R$ ••••" : DinheiroDemo.texto(c.valor))
-                            .font(.body.weight(.medium).monospacedDigit())
-                            .foregroundStyle(RumoCor.texto)
-                    }
-                    .padding(.vertical, 10)
-                    .accessibilityElement(children: .combine)
-                    if i < Amostras.compromissos.count - 1 {
+                        .buttonStyle(.plain)
                         Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
                     }
+                    ForEach(previsoes) { p in
+                        Button { folha = .previsao(p) } label: {
+                            LinhaAgenda(icone: p.serieID == nil ? "calendar" : "repeat",
+                                        titulo: p.descricao,
+                                        detalhe: p.dia.rotulo(hoje: hoje),
+                                        valor: p.direcao == .entrada ? p.valor : -p.valor,
+                                        vencido: p.dia < hoje, oculto: oculto)
+                        }
+                        .buttonStyle(.plain)
+                        if p.id != previsoes.last?.id { Divider().overlay(RumoCor.bordaOpaca.opacity(0.6)) }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .vidroClaro(26)
+                if !oculto {
+                    Text("Saldo previsto em 30 dias: \(Dinheiro.texto(e.caixaProjetado(ate: hoje.somandoDias(30))))")
+                        .font(.footnote).foregroundStyle(RumoCor.secundario)
                 }
             }
-            .cartaoRumo()
         }
     }
+}
 
-    private var resumoDevoMeta: some View {
+struct LinhaAgenda: View {
+    let icone: String
+    let titulo: String
+    let detalhe: String
+    let valor: Int
+    let vencido: Bool
+    let oculto: Bool
+
+    var body: some View {
         HStack(spacing: 12) {
-            Button { irPara(.devo) } label: {
-                miniCartao(titulo: "Devo", valor: ocultarSaldo ? "R$ ••••" : DinheiroDemo.texto(Amostras.totalDevido),
-                           detalhe: "3 credores", icone: "creditcard.fill")
+            IconeLista(icone: icone, cor: vencido ? RumoCor.alerta : RumoCor.destaque,
+                       fundo: vencido ? RumoCor.alertaFundo : Color.white.opacity(0.85))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titulo).font(.body.weight(.medium)).foregroundStyle(RumoCor.texto).lineLimit(1)
+                Text(vencido ? "Vencido · \(detalhe)" : detalhe)
+                    .font(.footnote).foregroundStyle(vencido ? RumoCor.alerta : RumoCor.secundario)
             }
-            .buttonStyle(.plain)
-            Button { irPara(.meta) } label: {
-                miniCartao(titulo: "Mudança", valor: "8%", detalhe: "dez/2027 no ritmo atual", icone: "flag.checkered")
-            }
-            .buttonStyle(.plain)
+            Spacer(minLength: 8)
+            Text(oculto ? "R$ ••••" : Dinheiro.texto(valor, sinal: true))
+                .font(.body.weight(.medium).monospacedDigit())
+                .foregroundStyle(valor > 0 ? RumoCor.destaque : RumoCor.texto)
         }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Resumo do mês: entradas, saídas de caixa e consumo (inclui o cartão por competência).
+struct ResumoMes: View {
+    let estado: EstadoPessoal
+    let oculto: Bool
+
+    var body: some View {
+        let c = DiaCivil.hoje().competencia
+        let entradas = estado.entradas(em: c)
+        let saidas = estado.saidasDeCaixa(em: c)
+        let consumo = estado.consumo(em: c)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Em \(c.nome)").font(.subheadline).foregroundStyle(.white.opacity(0.92))
+            HStack(alignment: .top) {
+                bloco("Entrou", entradas)
+                bloco("Saiu da conta", saidas)
+                bloco("Gastei", consumo)
+            }
+            Text("\"Gastei\" soma o que você gastou à vista e as parcelas do cartão deste mês. Pagar a fatura não conta de novo.")
+                .font(.caption).foregroundStyle(.white.opacity(0.9))
+        }
+        .padding(RumoEspaco.margem)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .fill(LinearGradient(colors: [RumoCor.verdeCartaoTopo, RumoCor.verdeCartaoBase],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+        )
+        .shadow(color: RumoCor.verdeCartaoBase.opacity(0.25), radius: 18, y: 10)
     }
 
-    private func miniCartao(titulo: String, valor: String, detalhe: String, icone: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: icone).foregroundStyle(RumoCor.destaque).accessibilityHidden(true)
-            Text(titulo).font(.subheadline).foregroundStyle(RumoCor.secundario)
-            Text(valor).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(RumoCor.texto)
+    private func bloco(_ titulo: String, _ valor: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(titulo).font(.caption).foregroundStyle(.white.opacity(0.9))
+            Text(oculto ? "••••" : Dinheiro.texto(valor))
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.6)
-            Text(detalhe).font(.caption).foregroundStyle(RumoCor.secundario)
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .vidroClaro(24)
         .accessibilityElement(children: .combine)
     }
 }
