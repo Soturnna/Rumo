@@ -10,6 +10,24 @@ struct TelaDevo: View {
             CabecalhoRumo(titulo: "Devo", subtitulo: "Tudo o que falta pagar")
                 .padding(.top, RumoEspaco.p)
 
+            if Amostras.ativas {
+                conteudo
+            } else {
+                EstadoVazioRumo(icone: "creditcard",
+                                titulo: "Nenhuma dívida cadastrada",
+                                texto: "Aqui vão ficar o que você deve a pessoas, a apps e financeiras e o consignado da carteira de trabalho.")
+            }
+        }
+        .sheet(item: $detalhe) { d in
+            ZStack {
+                FundoRumo()
+                DetalheDivida(divida: d, fechar: { detalhe = nil })
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var conteudo: some View {
             resumo
 
             TituloSecaoRumo(titulo: "Por tipo de credor")
@@ -31,13 +49,6 @@ struct TelaDevo: View {
             }
 
             estrategias
-        }
-        .sheet(item: $detalhe) { d in
-            ZStack {
-                FundoRumo()
-                DetalheDivida(divida: d, fechar: { detalhe = nil })
-            }
-        }
     }
 
     private var resumo: some View {

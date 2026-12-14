@@ -8,9 +8,26 @@ struct TelaAssistente: View {
     var body: some View {
         TelaRolavel {
                 CabecalhoRumo(titulo: "Assistente", subtitulo: "Pergunte ou peça um lançamento") {
-                    SeloExemplo()
+                    if Amostras.ativas { SeloExemplo() }
                 }
                 .padding(.top, RumoEspaco.p)
+
+                if Amostras.ativas {
+                    conversaExemplo
+                } else {
+                    EstadoVazioRumo(icone: "sparkles",
+                                    titulo: "Assistente desligado por enquanto",
+                                    texto: "Ele passa a responder e a propor lançamentos depois que o app tiver lançamentos, dívidas e meta.")
+                }
+        }
+        // A caixa de texto fica numa faixa própria acima da barra de abas:
+        // o conteúdo rola por baixo dela e nada fica encoberto.
+        .safeAreaInset(edge: .bottom, spacing: 0) { barraDigitar.desligado(!Amostras.ativas) }
+        .overlay(alignment: .top) { AvisoDemo(texto: $aviso) }
+    }
+
+    @ViewBuilder
+    private var conversaExemplo: some View {
 
                 ForEach(Amostras.conversa) { m in
                     BalaoMensagem(mensagem: m)
@@ -29,11 +46,6 @@ struct TelaAssistente: View {
                         .buttonStyle(.plain)
                     }
                 }
-        }
-        // A caixa de texto fica numa faixa própria acima da barra de abas:
-        // o conteúdo rola por baixo dela e nada fica encoberto.
-        .safeAreaInset(edge: .bottom, spacing: 0) { barraDigitar }
-        .overlay(alignment: .top) { AvisoDemo(texto: $aviso) }
     }
 
     private var proposta: some View {

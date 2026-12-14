@@ -1,48 +1,6 @@
 import XCTest
 @testable import Rumo
 
-final class SplitCalculatorTests: XCTestCase {
-    let a = UUID(), b = UUID(), c = UUID()
-
-    func testIguaisDaOCentavoQueSobraAosPrimeiros() {
-        let p = SplitCalculator.iguais(total: 1000, pessoas: [a, b, c])
-        XCTAssertEqual(p.map(\.valorCentavos), [334, 333, 333])
-        XCTAssertEqual(p.reduce(0) { $0 + $1.valorCentavos }, 1000)
-    }
-
-    func testIguaisComEstornoFicaNegativo() {
-        let p = SplitCalculator.iguais(total: -1000, pessoas: [a, b, c])
-        XCTAssertEqual(p.map(\.valorCentavos), [-334, -333, -333])
-    }
-
-    func testIguaisIgnoraRepetidos() {
-        XCTAssertEqual(SplitCalculator.iguais(total: 100, pessoas: [a, a, b]).count, 2)
-    }
-
-    func testPercentualFechaOTotal() throws {
-        let p = try XCTUnwrap(SplitCalculator.porPercentual(total: 999, percentuais: [(a, 70), (b, 30)]))
-        XCTAssertEqual(p.reduce(0) { $0 + $1.valorCentavos }, 999)
-        XCTAssertTrue(SplitCalculator.valida(p, total: 999))
-    }
-
-    func testPercentualQueNaoSoma100ERecusado() {
-        XCTAssertNil(SplitCalculator.porPercentual(total: 1000, percentuais: [(a, 60), (b, 30)]))
-        XCTAssertNil(SplitCalculator.porPercentual(total: 1000, percentuais: [(a, 110), (b, -10)]))
-    }
-
-    func testValoresPrecisamFechar() {
-        XCTAssertNil(SplitCalculator.porValores(total: 1000, valores: [(a, 500), (b, 400)]))
-        XCTAssertNotNil(SplitCalculator.porValores(total: 1000, valores: [(a, 600), (b, 400)]))
-        XCTAssertEqual(SplitCalculator.conferirValores(total: 1000, valores: [500, 400]), .falta(100))
-        XCTAssertEqual(SplitCalculator.conferirValores(total: 1000, valores: [700, 400]), .passou(100))
-    }
-
-    func testValidaRecusaPessoaRepetida() {
-        let p = [Parte(familiarID: a, valorCentavos: 50), Parte(familiarID: a, valorCentavos: 50)]
-        XCTAssertFalse(SplitCalculator.valida(p, total: 100))
-    }
-}
-
 final class BillCycleTests: XCTestCase {
     private func data(_ ano: Int, _ mes: Int, _ dia: Int) -> Date {
         BillCycle.calendario.date(from: DateComponents(year: ano, month: mes, day: dia, hour: 12))!

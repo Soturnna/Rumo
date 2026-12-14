@@ -10,11 +10,27 @@ struct TelaImportar: View {
     var body: some View {
         TelaRolavel {
             CabecalhoFolha(titulo: "Importar", fechar: fechar)
-            HStack { SeloExemplo(); Spacer() }
+            if Amostras.ativas { HStack { SeloExemplo(); Spacer() } }
 
-            opcao(icone: "doc.text", titulo: "Arquivo da fatura", detalhe: "OFX ou CSV exportado pelo banco")
-            opcao(icone: "photo.on.rectangle", titulo: "Prints da fatura", detalhe: "Para bancos que não exportam arquivo")
-            opcao(icone: "doc.text.viewfinder", titulo: "Print de uma dívida", detalhe: "O app preenche os campos para você conferir")
+            Group {
+                opcao(icone: "doc.text", titulo: "Arquivo da fatura", detalhe: "OFX ou CSV exportado pelo banco")
+                opcao(icone: "photo.on.rectangle", titulo: "Prints da fatura", detalhe: "Para bancos que não exportam arquivo")
+                opcao(icone: "doc.text.viewfinder", titulo: "Print de uma dívida", detalhe: "O app preenche os campos para você conferir")
+            }
+            .desligado(!Amostras.ativas)
+
+            if Amostras.ativas {
+                previa
+            } else {
+                Text("A importação ainda não está ligada. Nenhum arquivo ou foto é aberto.")
+                    .font(.footnote).foregroundStyle(RumoCor.secundario)
+            }
+        }
+        .overlay(alignment: .top) { AvisoDemo(texto: $aviso) }
+    }
+
+    @ViewBuilder
+    private var previa: some View {
 
             TituloSecaoRumo(titulo: "Prévia", detalhe: "3 compras")
             VStack(spacing: 0) {
@@ -49,8 +65,6 @@ struct TelaImportar: View {
             BotaoPilula(titulo: "Importar 3 compras", icone: "square.and.arrow.down", estilo: .verde) {
                 aviso = "Demonstração: nada foi importado. A importação chega na Etapa 7."
             }
-        }
-        .overlay(alignment: .top) { AvisoDemo(texto: $aviso) }
     }
 
     private func opcao(icone: String, titulo: String, detalhe: String) -> some View {
@@ -82,7 +96,12 @@ struct TelaRelatorio: View {
     var body: some View {
         TelaRolavel {
             CabecalhoFolha(titulo: "Relatório", fechar: fechar)
-            HStack { SeloExemplo(); Text("Dezembro de 2026 · corte 13/12").font(.subheadline).foregroundStyle(RumoCor.secundario); Spacer() }
+            if Amostras.ativas {
+                HStack { SeloExemplo(); Text("Dezembro de 2026 · corte 13/12").font(.subheadline).foregroundStyle(RumoCor.secundario); Spacer() }
+            } else {
+                Text("Sem dados para relatar ainda. Estas são as seções que o relatório vai ter.")
+                    .font(.subheadline).foregroundStyle(RumoCor.secundario)
+            }
 
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(Amostras.secoesRelatorio.enumerated()), id: \.offset) { i, secao in
@@ -95,8 +114,10 @@ struct TelaRelatorio: View {
                             .accessibilityHidden(true)
                         Text(secao).foregroundStyle(RumoCor.texto)
                         Spacer()
-                        Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(RumoCor.destaque)
-                            .accessibilityHidden(true)
+                        if Amostras.ativas {
+                            Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(RumoCor.destaque)
+                                .accessibilityHidden(true)
+                        }
                     }
                     .frame(minHeight: 48)
                     .accessibilityElement(children: .combine)
@@ -118,6 +139,7 @@ struct TelaRelatorio: View {
             }
             .cartaoRumo(24)
 
+            if Amostras.ativas {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Prévia").font(.footnote).foregroundStyle(RumoCor.secundario)
                 Text("# RUMO-MD/1 • 2026-12\n## Resumo do mês\nEntradas R$ 1.800,00 | Saídas R$ 130,00 …")
@@ -125,10 +147,12 @@ struct TelaRelatorio: View {
                     .foregroundStyle(RumoCor.texto)
             }
             .cartaoRumo(24)
+            }
 
             BotaoPilula(titulo: "Compartilhar", icone: "square.and.arrow.up", estilo: .escuro) {
                 aviso = "Demonstração: nada foi compartilhado. O relatório chega na Etapa 19."
             }
+            .desligado(!Amostras.ativas)
         }
         .overlay(alignment: .top) { AvisoDemo(texto: $aviso) }
     }
@@ -155,29 +179,41 @@ struct TelaAjustes: View {
     var body: some View {
         TelaRolavel {
             CabecalhoFolha(titulo: "Ajustes", fechar: fechar)
-            HStack { SeloExemplo(); Spacer() }
+            if Amostras.ativas {
+                HStack { SeloExemplo(); Spacer() }
+            } else {
+                Text("Estes ajustes passam a valer conforme cada recurso for ligado.")
+                    .font(.subheadline).foregroundStyle(RumoCor.secundario)
+            }
 
+            Group {
             grupo("Segurança") {
                 Toggle("Face ID ao abrir", isOn: $faceID)
                 Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
                 Toggle("Ocultar saldo", isOn: $ocultar)
             }
             grupo("Organização") {
-                linha("Categorias", "12", icone: "tag")
+                linha("Categorias", Amostras.ativas ? "12" : "—", icone: "tag")
                 Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                linha("Orçamento do mês", "R$ 1.000,00", icone: "chart.bar")
+                linha("Orçamento do mês", Amostras.ativas ? "R$ 1.000,00" : "—", icone: "chart.bar")
             }
             grupo("Assistente") {
                 linha("Chave do Gemini", "não cadastrada", icone: "key")
                 Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
                 linha("Histórico de envios", "0", icone: "clock.arrow.circlepath")
             }
+            }
+            .desligado(!Amostras.ativas)
+
+            #if DEBUG
+            // A galeria de estados existe só em builds de depuração.
             grupo("Protótipo") {
                 Button { mostrarGaleria = true } label: {
                     linha("Galeria de estados", "vazio, carregando, erro", icone: "square.grid.2x2")
                 }
                 .buttonStyle(.plain)
             }
+            #endif
 
             Text(versao)
                 .font(.footnote.monospacedDigit())
@@ -189,7 +225,9 @@ struct TelaAjustes: View {
         .sheet(isPresented: $mostrarGaleria) {
             ZStack {
                 FundoRumo()
+                #if DEBUG
                 GaleriaEstados(fechar: { mostrarGaleria = false })
+                #endif
             }
         }
     }
@@ -220,7 +258,9 @@ struct TelaAjustes: View {
     }
 }
 
-// MARK: - Galeria de estados
+// MARK: - Galeria de estados (só em builds de depuração)
+
+#if DEBUG
 
 /// Vazio, carregando, erro e sucesso, para validar o visual de cada um.
 struct GaleriaEstados: View {
@@ -264,3 +304,4 @@ struct GaleriaEstados: View {
         .cartaoRumo()
     }
 }
+#endif

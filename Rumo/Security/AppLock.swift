@@ -56,7 +56,7 @@ final class AppLock: ObservableObject {
 
     func unlock() async {
         guard isLocked else { return }
-        if await authenticate(reason: "Abrir as contas da família") {
+        if await authenticate(reason: "Abrir o Rumo") {
             isLocked = false
         }
     }

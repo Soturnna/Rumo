@@ -19,7 +19,7 @@ final class SpeechInput: ObservableObject {
     private var aoTerminar: (@MainActor (String) -> Void)?
 
     /// Começa a ouvir. `aoTerminar` recebe a frase final (pode ser vazia).
-    /// `contexto`: nomes da família e das lojas, para o reconhecedor acertar a grafia.
+    /// `contexto`: nomes de lojas e credores, para o reconhecedor acertar a grafia.
     func comecar(contexto: [String] = [], aoTerminar: @escaping @MainActor (String) -> Void) async {
         guard !ouvindo else { return }
         erro = nil

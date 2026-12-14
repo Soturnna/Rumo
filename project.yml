@@ -41,14 +41,9 @@ targets:
           - UIInterfaceOrientationPortrait
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        # Fonte Urbanist (opcional): se os arquivos estiverem em Resources/Fonts,
-        # o app usa; se não, cai na fonte arredondada do sistema.
-        UIAppFonts:
-          - Urbanist-Variable.ttf
         NSFaceIDUsageDescription: O Rumo usa o Face ID para proteger as suas finanças.
         NSMicrophoneUsageDescription: O microfone é usado só enquanto você fala com a assistente.
         NSSpeechRecognitionUsageDescription: Sua fala vira texto para a assistente entender o pedido (no próprio iPhone, ou pela Apple se você ligar o reconhecimento mais preciso).
-        NSMotionUsageDescription: O movimento do iPhone mexe o fundo do aplicativo. Nenhum dado é guardado.
         # Faturas OFX/CSV abrem no app pelo "Abrir com…" do iPhone.
         CFBundleDocumentTypes:
           - CFBundleTypeName: Fatura do cartão

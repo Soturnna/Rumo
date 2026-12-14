@@ -12,9 +12,10 @@ struct TelaLancamentos: View {
 
     var body: some View {
         TelaRolavel {
-            CabecalhoRumo(titulo: "Lançamentos", subtitulo: "Dezembro de 2026") {
+            CabecalhoRumo(titulo: "Lançamentos", subtitulo: Amostras.mesAtual) {
                 BotaoRedondo(icone: "square.and.arrow.down", nome: "Importar fatura") { abrir(.importar) }
                 BotaoRedondo(icone: "plus", nome: "Novo lançamento") { mostrarFormulario = true }
+                    .desligado(!Amostras.ativas)
             }
             .padding(.top, RumoEspaco.p)
 
@@ -27,6 +28,7 @@ struct TelaLancamentos: View {
             .padding(.horizontal, 16)
             .frame(minHeight: 52)
             .vidroClaro(26)
+            .desligado(!Amostras.ativas)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -36,9 +38,16 @@ struct TelaLancamentos: View {
                 }
                 .padding(.vertical, 2)
             }
+            .desligado(!Amostras.ativas)
 
-            grupo("Hoje", itens: filtrar(Amostras.hoje))
-            grupo("Ontem", itens: filtrar(Amostras.ontem))
+            if Amostras.ativas {
+                grupo("Hoje", itens: filtrar(Amostras.hoje))
+                grupo("Ontem", itens: filtrar(Amostras.ontem))
+            } else {
+                EstadoVazioRumo(icone: "list.bullet.rectangle.portrait",
+                                titulo: "Nenhum lançamento",
+                                texto: "Os lançamentos manuais e a importação da fatura chegam nas próximas atualizações.")
+            }
         }
         .sheet(isPresented: $mostrarFormulario) {
             ZStack {

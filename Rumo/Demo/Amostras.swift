@@ -4,6 +4,24 @@ import Foundation
 /// volta ao original quando o app reinicia. Nenhum modelo financeiro real.
 enum Amostras {
 
+    /// Exemplos só aparecem em builds de depuração (simulador e testes).
+    /// No app instalado (Release) as telas mostram estados vazios de verdade.
+    #if DEBUG
+    static let ativas = true
+    #else
+    static let ativas = false
+    #endif
+
+    /// "Dezembro de 2026", no fuso de São Paulo.
+    static var mesAtual: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "pt_BR")
+        f.timeZone = TimeZone(identifier: "America/Sao_Paulo")
+        f.dateFormat = "LLLL 'de' yyyy"
+        let texto = f.string(from: Date())
+        return texto.prefix(1).uppercased() + texto.dropFirst()
+    }
+
     // MARK: Início
 
     static let saldo = 184_050
@@ -89,7 +107,7 @@ enum Amostras {
     }
 
     static let dividas: [Divida] = [
-        .init(credor: "Pessoa da família", tipo: .pessoa, saldo: 30_000, parcela: 5_000, restantes: "sem prazo", juros: "sem juros", quitacao: "a combinar"),
+        .init(credor: "Empréstimo pessoal", tipo: .pessoa, saldo: 30_000, parcela: 5_000, restantes: "sem prazo", juros: "sem juros", quitacao: "a combinar"),
         .init(credor: "App de crédito", tipo: .app, saldo: 60_000, parcela: 15_000, restantes: "4 de 6", juros: "3,9% ao mês", quitacao: "abr/2027"),
         .init(credor: "Consignado", tipo: .consignado, saldo: 120_000, parcela: 20_000, restantes: "6 de 12", juros: "1,8% ao mês", quitacao: "jun/2027")
     ]

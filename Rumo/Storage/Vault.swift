@@ -14,9 +14,8 @@ import CryptoKit
 enum Vault {
     /// Cada "gaveta" do cofre é um arquivo separado, com a mesma chave.
     enum Drawer: String {
-        case finance = "faturas.cofre"      // cartões e lançamentos (recriável pelo Pluggy)
-        case family = "familia.cofre"       // família, divisões, pagamentos e histórico (só existem aqui)
-        case auditLog = "registro.cofre"    // o que foi enviado ao Gemini
+        case estado = "rumo-estado.cofre"      // estado pessoal (passa a ser usado na Etapa 03)
+        case auditLog = "rumo-registro.cofre"  // o que saiu do iPhone (Etapa 18)
     }
 
     enum VaultError: Error {

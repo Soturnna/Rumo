@@ -13,9 +13,15 @@ struct TelaInicio: View {
             topo
             saldo
             acoes
-            CartaoGastoMes()
-            proximos
-            resumoDevoMeta
+            if Amostras.ativas {
+                CartaoGastoMes()
+                proximos
+                resumoDevoMeta
+            } else {
+                EstadoVazioRumo(icone: "chart.bar",
+                                titulo: "Nenhum lançamento ainda",
+                                texto: "O gasto do mês, os compromissos e o resumo de dívidas e da mudança aparecem quando houver lançamentos.")
+            }
         }
         .overlay(alignment: .top) { AvisoDemo(texto: $avisoDemo) }
     }
@@ -27,7 +33,7 @@ struct TelaInicio: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(RumoCor.texto)
                     .accessibilityAddTraits(.isHeader)
-                Text("Dezembro de 2026")
+                Text(Amostras.mesAtual)
                     .font(.subheadline)
                     .foregroundStyle(RumoCor.secundario)
             }
@@ -55,9 +61,15 @@ struct TelaInicio: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(ocultarSaldo ? "Mostrar saldo" : "Ocultar saldo")
                 Spacer()
-                SeloExemplo()
+                if Amostras.ativas { SeloExemplo() }
             }
-            ValorGrande(centavos: Amostras.saldo, oculto: ocultarSaldo, tamanho: 50)
+            ValorGrande(centavos: Amostras.ativas ? Amostras.saldo : 0, oculto: ocultarSaldo, tamanho: 50)
+            if Amostras.ativas { variacao }
+        }
+        .padding(.vertical, RumoEspaco.p)
+    }
+
+    private var variacao: some View {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
                 Text(ocultarSaldo ? "variação oculta" : "+R$ 412,60 neste mês")
@@ -67,8 +79,6 @@ struct TelaInicio: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(Capsule().fill(RumoCor.destaqueClaro))
-        }
-        .padding(.vertical, RumoEspaco.p)
     }
 
     private var acoes: some View {
@@ -80,6 +90,7 @@ struct TelaInicio: View {
                 avisoDemo = "Demonstração: o formulário de gasto chega na Etapa 4."
             }
         }
+        .desligado(!Amostras.ativas)
     }
 
     private var proximos: some View {

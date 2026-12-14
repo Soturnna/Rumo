@@ -19,7 +19,7 @@ enum SettingsKey {
     /// A pessoa já leu o aviso do que vai para o Google na conversa ao vivo.
     static let liveAvisoVisto = "agent.liveAvisoVisto"
     static let liveVoice = "agent.liveVoice"
-    /// Já há dados de verdade (arquivo importado ou banco conectado): sai do modo de exemplo.
+    /// Já há dados de verdade (lançamento ou arquivo importado).
     static let dadosReais = "data.real"
 }
 

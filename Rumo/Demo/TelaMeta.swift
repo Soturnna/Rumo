@@ -7,6 +7,18 @@ struct TelaMeta: View {
         TelaRolavel {
             CabecalhoRumo(titulo: "Meta", subtitulo: "Minha mudança")
                 .padding(.top, RumoEspaco.p)
+            if Amostras.ativas {
+                conteudo(fracao)
+            } else {
+                EstadoVazioRumo(icone: "flag.checkered",
+                                titulo: "Meta da mudança ainda não definida",
+                                texto: "Você vai informar quanto precisa para caução, frete, móveis e reserva, e o app mostra quando dá para se mudar.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func conteudo(_ fracao: Double) -> some View {
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -70,7 +82,6 @@ struct TelaMeta: View {
             }
             Text("Cenários de exemplo. As contas reais chegam nas Etapas 14 e 16.")
                 .font(.caption).foregroundStyle(RumoCor.secundario)
-        }
     }
 
     private var ritmo: some View {

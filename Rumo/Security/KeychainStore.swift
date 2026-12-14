@@ -4,9 +4,6 @@ import Security
 /// Nomes das credenciais guardadas no Keychain.
 enum KeychainKey: String, CaseIterable {
     // Chaves da conexão antiga com o banco: só lidas para serem apagadas.
-    case pluggyClientId = "pluggy.clientId"
-    case pluggyClientSecret = "pluggy.clientSecret"
-    case pluggyItemIds = "pluggy.itemIds"
     case geminiApiKey = "gemini.apiKey"
     case vaultKey = "vault.key"          // chave que cifra o cofre local
 }

@@ -422,3 +422,51 @@ struct TrilhoDeslizar: View {
         }
     }
 }
+
+// MARK: - Estado vazio
+
+/// Cartão de "ainda não há nada aqui", dizendo quando o recurso chega.
+struct EstadoVazioRumo: View {
+    let icone: String
+    let titulo: String
+    let texto: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: icone)
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(RumoCor.secundario)
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(Color.white.opacity(0.8)))
+                .accessibilityHidden(true)
+            Text(titulo)
+                .font(.headline)
+                .foregroundStyle(RumoCor.texto)
+                .multilineTextAlignment(.center)
+            Text(texto)
+                .font(.subheadline)
+                .foregroundStyle(RumoCor.secundario)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .cartaoRumo()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Recurso que ainda não existe: aparece apagado e não reage ao toque.
+struct Desligado: ViewModifier {
+    let ativo: Bool
+    func body(content: Content) -> some View {
+        content
+            .disabled(ativo)
+            .opacity(ativo ? 0.45 : 1)
+            .accessibilityHint(ativo ? "Ainda não disponível" : "")
+    }
+}
+
+extension View {
+    func desligado(_ ativo: Bool = true) -> some View { modifier(Desligado(ativo: ativo)) }
+}
