@@ -1,5 +1,20 @@
 import SwiftUI
 
+extension Color {
+    /// Cor a partir de "#RRGGBB". Texto inválido vira cinza.
+    init(hex: String) {
+        let limpo = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        var valor: UInt64 = 0
+        guard limpo.count == 6, Scanner(string: limpo).scanHexInt64(&valor) else {
+            self = .gray
+            return
+        }
+        self = Color(red: Double((valor >> 16) & 0xFF) / 255,
+                     green: Double((valor >> 8) & 0xFF) / 255,
+                     blue: Double(valor & 0xFF) / 255)
+    }
+}
+
 // MARK: - Paleta "vidro fosco claro"
 
 /// Cores do Rumo. Contrastes medidos sobre o fundo #EFF5EF e sobre o vidro claro:
