@@ -85,9 +85,12 @@ struct TelaImportar: View {
         }
         .overlay(alignment: .top) { AvisoDemo(texto: $aviso) }
         .onAppear { if cartaoID == nil { cartaoID = e.cartoesAtivos.first?.id } }
-        .fileImporter(isPresented: $escolhendoArquivo,
-                      allowedContentTypes: [UTType(filenameExtension: "ofx") ?? .data, .commaSeparatedText, .plainText, .data]) { resultado in
-            abrir(resultado)
+        .sheet(isPresented: $escolhendoArquivo) {
+            SeletorArquivo(tipos: SeletorArquivo.tiposFatura) { url in
+                escolhendoArquivo = false
+                if let url { abrir(.success(url)) }
+            }
+            .ignoresSafeArea()
         }
         .sheet(isPresented: $novoCartao) { EditorCartao() }
         .confirmationDialog("Importar \(selecionados.count) itens?", isPresented: $confirmar, titleVisibility: .visible) {
@@ -125,8 +128,12 @@ struct TelaImportar: View {
     private func abrir(_ resultado: Result<URL, Error>) {
         erro = nil
         guard case .success(let url) = resultado else { return }
+        // O seletor entrega uma CÓPIA dentro do app; lemos e apagamos a cópia (o original fica onde estava).
         let liberado = url.startAccessingSecurityScopedResource()
-        defer { if liberado { url.stopAccessingSecurityScopedResource() } }
+        defer {
+            if liberado { url.stopAccessingSecurityScopedResource() }
+            try? FileManager.default.removeItem(at: url)
+        }
         do {
             let dados = try Data(contentsOf: url)
             let lido = try LeitorFatura.ler(dados, nomeArquivo: url.lastPathComponent)
@@ -568,3 +575,48 @@ struct GaleriaEstados: View {
     }
 }
 #endif
+
+// MARK: - Seletor de arquivos (cópia)
+
+/// Seletor nativo do iOS em modo "cópia": o arquivo vem para uma pasta temporária do app.
+/// Funciona com arquivos do iCloud, OneDrive, Drive e Downloads, que nem sempre abrem "no lugar".
+struct SeletorArquivo: UIViewControllerRepresentable {
+    static let tiposFatura: [UTType] = {
+        var t: [UTType] = [.commaSeparatedText, .plainText, .text, .data, .item]
+        for ext in ["ofx", "OFX", "qfx"] {
+            if let u = UTType(filenameExtension: ext) { t.insert(u, at: 0) }
+        }
+        for id in ["br.com.soturnna.rumo.ofx", "com.intuit.ofx", "com.microsoft.money.ofx"] {
+            if let u = UTType(id) { t.insert(u, at: 0) }
+        }
+        return t
+    }()
+
+    let tipos: [UTType]
+    let aoTerminar: (URL?) -> Void
+
+    func makeCoordinator() -> Coordenador { Coordenador(aoTerminar: aoTerminar) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: tipos, asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.shouldShowFileExtensions = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordenador: NSObject, UIDocumentPickerDelegate {
+        let aoTerminar: (URL?) -> Void
+        init(aoTerminar: @escaping (URL?) -> Void) { self.aoTerminar = aoTerminar }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            aoTerminar(urls.first)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            aoTerminar(nil)
+        }
+    }
+}
