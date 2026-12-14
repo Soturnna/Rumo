@@ -68,7 +68,7 @@ enum FormaPagamento: String, Codable, CaseIterable, Identifiable {
 /// Dinheiro que efetivamente entrou ou saiu de uma conta. Valor sempre positivo;
 /// o sentido está em `direcao`.
 struct Lancamento: Codable, Identifiable, Hashable {
-    enum Origem: String, Codable { case manual, previsao, transferencia, pagamentoFatura }
+    enum Origem: String, Codable { case manual, previsao, transferencia, pagamentoFatura, pagamentoDivida }
 
     var id: UUID = UUID()
     var direcao: Direcao
@@ -86,9 +86,12 @@ struct Lancamento: Codable, Identifiable, Hashable {
     var previsaoID: UUID?
     /// Pagamento de fatura que gerou este lançamento.
     var pagamentoFaturaID: UUID?
+    /// Pagamento de dívida que gerou este lançamento.
+    var pagamentoDividaID: UUID?
 
-    /// Movimento interno: não é receita nem despesa.
-    var ehInterno: Bool { origem == .transferencia || origem == .pagamentoFatura }
+    /// Movimento que não é receita nem despesa de consumo: transferência, fatura paga
+    /// e pagamento de dívida (os juros da dívida entram no consumo pelo pagamento).
+    var ehInterno: Bool { origem == .transferencia || origem == .pagamentoFatura || origem == .pagamentoDivida }
     var assinado: Int { direcao == .entrada ? valor : -valor }
 }
 
@@ -192,6 +195,109 @@ struct LoteImportacao: Codable, Identifiable, Hashable {
     var desfeito = false
 }
 
+// MARK: - Dívidas ("Devo")
+
+/// Taxa em centésimos de ponto percentual, sem Double: 3,90% ao mês → 390.
+struct TaxaMensal: Codable, Hashable, Comparable {
+    var centesimos: Int
+    static func < (a: TaxaMensal, b: TaxaMensal) -> Bool { a.centesimos < b.centesimos }
+
+    /// "3,9" ou "3,90" → 390. Recusa mais de 2 casas.
+    static func ler(_ texto: String) -> TaxaMensal? {
+        let t = texto.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespaces)
+        guard let v = Dinheiro.ler(t), v <= 100_00 else { return nil }
+        return TaxaMensal(centesimos: v)
+    }
+
+    /// "3,90% ao mês"
+    var texto: String {
+        let p = Dinheiro.partes(centesimos)
+        return "\(p.inteiro),\(p.centavos)% ao mês"
+    }
+
+    /// Juros de um mês sobre um saldo, arredondando metade para cima, ao centavo.
+    func juros(sobre saldo: Int) -> Int {
+        guard saldo > 0 else { return 0 }
+        let (p, o) = saldo.multipliedReportingOverflow(by: centesimos)
+        guard !o else { return Int.max / 2 }
+        return (p + 5_000) / 10_000
+    }
+}
+
+struct Divida: Codable, Identifiable, Hashable {
+    enum Tipo: String, Codable, CaseIterable, Identifiable {
+        case pessoa, financeira, consignado
+        var id: String { rawValue }
+        var nome: String {
+            switch self {
+            case .pessoa: return "Pessoa"
+            case .financeira: return "App ou financeira"
+            case .consignado: return "Consignado CLT"
+            }
+        }
+        var icone: String {
+            switch self {
+            case .pessoa: return "person.fill"
+            case .financeira: return "iphone"
+            case .consignado: return "briefcase.fill"
+            }
+        }
+        var explicacao: String {
+            switch self {
+            case .pessoa: return "Sem juros, acordo flexível"
+            case .financeira: return "Com juros (informe a taxa se souber)"
+            case .consignado: return "Descontado direto do salário"
+            }
+        }
+    }
+
+    var id: UUID = UUID()
+    /// Como você chama o credor ("Mãe", "App de crédito"). Fica só no iPhone.
+    var credor: String
+    var tipo: Tipo
+    var valorOriginal: Int?
+    /// Saldo devedor informado na data-base (o app desconta os pagamentos depois dela).
+    var saldoBase: Int
+    var dataBase: DiaCivil
+    var parcela: Int?
+    var parcelasRestantes: Int?
+    /// Dia do mês em que vence (ou é descontada em folha).
+    var diaVencimento: Int?
+    var primeiroVencimento: DiaCivil?
+    /// nil = taxa desconhecida (nunca vira 0% sozinha). Pessoa: normalmente zero.
+    var taxa: TaxaMensal?
+    var permiteAntecipar: Bool?
+    var nota: String?
+    var quitada = false
+
+    var cobrancaEmFolha: Bool { tipo == .consignado }
+}
+
+/// Um pagamento de dívida. Juros e encargos, quando conhecidos, não abatem o principal.
+struct PagamentoDivida: Codable, Identifiable, Hashable {
+    enum ModoSalario: String, Codable { case liquido, bruto }
+
+    var id: UUID = UUID()
+    var dividaID: UUID
+    var dia: DiaCivil
+    var valor: Int
+    var juros: Int?
+    var encargos: Int?
+    /// Quanto o saldo diminui. nil = composição desconhecida (saldo fica "a confirmar").
+    var amortizacao: Int?
+    var contaID: UUID?
+    var lancamentoID: UUID?
+    /// Desconto em folha (consignado).
+    var emFolha = false
+    var modoSalario: ModoSalario?
+    /// Competência do contracheque, no consignado.
+    var competencia: Competencia?
+    var estornado = false
+    var estornoLancamentoID: UUID?
+    /// Conta como a parcela do mês (diminui as parcelas restantes).
+    var parcelaIntegral = false
+}
+
 // MARK: - O estado inteiro (o que vai para o cofre)
 
 struct EstadoPessoal: Codable, Equatable {
@@ -209,6 +315,10 @@ struct EstadoPessoal: Codable, Equatable {
     var compras: [CompraCartao] = []
     var pagamentosFatura: [PagamentoFatura] = []
     var lotes: [LoteImportacao] = []
+    /// Orçamento de consumo do mês. nil = sem orçamento.
+    var orcamentoMensal: Int?
+    var dividas: [Divida] = []
+    var pagamentosDivida: [PagamentoDivida] = []
 
     init() {}
 
@@ -226,10 +336,13 @@ struct EstadoPessoal: Codable, Equatable {
         compras = try c.decodeIfPresent([CompraCartao].self, forKey: .compras) ?? []
         pagamentosFatura = try c.decodeIfPresent([PagamentoFatura].self, forKey: .pagamentosFatura) ?? []
         lotes = try c.decodeIfPresent([LoteImportacao].self, forKey: .lotes) ?? []
+        orcamentoMensal = try c.decodeIfPresent(Int.self, forKey: .orcamentoMensal)
+        dividas = try c.decodeIfPresent([Divida].self, forKey: .dividas) ?? []
+        pagamentosDivida = try c.decodeIfPresent([PagamentoDivida].self, forKey: .pagamentosDivida) ?? []
     }
 
     private enum CodingKeys: String, CodingKey {
         case versao, ocultarSaldo, contas, categorias, lancamentos, previsoes, series, cartoes, compras,
-             pagamentosFatura, lotes
+             pagamentosFatura, lotes, orcamentoMensal, dividas, pagamentosDivida
     }
 }

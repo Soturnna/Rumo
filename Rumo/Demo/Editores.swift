@@ -201,7 +201,9 @@ struct EditorLancamento: View {
                 Section {
                     Text(l.origem == .transferencia
                          ? "Faz parte de uma transferência. Para mudar, exclua e registre de novo."
-                         : "Veio do pagamento de uma fatura. Para mudar, exclua e registre de novo.")
+                         : (l.origem == .pagamentoDivida
+                            ? "Veio do pagamento de uma dívida. Para desfazer, estorne o pagamento na tela da dívida."
+                            : "Veio do pagamento de uma fatura. Para mudar, exclua e registre de novo."))
                         .font(.footnote).foregroundStyle(RumoCor.secundario)
                 }
             }

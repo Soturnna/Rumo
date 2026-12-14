@@ -36,13 +36,13 @@ extension EstadoPessoal {
             .reduce(0) { $0 + $1.valor }
     }
 
-    /// Consumo por competência: gastos à vista do mês + parcelas de cartão do ciclo.
+    /// Consumo por competência: gastos à vista do mês + parcelas de cartão do ciclo + juros de dívidas pagos.
     /// Pagar a fatura não entra (seria contar a mesma compra duas vezes).
     func consumo(em c: Competencia) -> Int {
         let avista = lancamentos.filter { $0.direcao == .saida && !$0.ehInterno && $0.dia.competencia == c }
             .reduce(0) { $0 + $1.valor }
         let cartao = cartoesAtivos.reduce(0) { $0 + fatura(cartao: $1.id, ciclo: c).total }
-        return avista + cartao
+        return avista + cartao + jurosPagos(em: c)
     }
 
     // MARK: Agenda

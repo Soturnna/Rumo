@@ -9,7 +9,7 @@ struct TelaInicio: View {
     @State private var folha: FolhaInicio?
 
     enum FolhaInicio: Identifiable {
-        case conta, entrada, gasto, agendar, previsao(Previsao), pagar(Fatura)
+        case conta, entrada, gasto, agendar, previsao(Previsao), pagar(Fatura), orcamento, divida(UUID)
         var id: String {
             switch self {
             case .conta: return "conta"
@@ -18,6 +18,8 @@ struct TelaInicio: View {
             case .agendar: return "agendar"
             case .previsao(let p): return "p-\(p.id)"
             case .pagar(let f): return "f-\(f.cartaoID)-\(f.ciclo)"
+            case .orcamento: return "orcamento"
+            case .divida(let id): return "d-\(id)"
             }
         }
     }
@@ -33,7 +35,7 @@ struct TelaInicio: View {
                 primeiraConta
             } else {
                 acoes
-                ResumoMes(estado: e, oculto: oculto)
+                PainelMes(estado: e, oculto: oculto, definirOrcamento: { folha = .orcamento })
                 agenda
             }
         }
@@ -45,6 +47,8 @@ struct TelaInicio: View {
             case .agendar: EditorPrevisao()
             case .previsao(let p): DetalhePrevisao(previsao: p)
             case .pagar(let fat): PagarFatura(fatura: fat)
+            case .orcamento: EditorOrcamento(atual: e.orcamentoMensal)
+            case .divida(let id): DetalheDivida(dividaID: id)
             }
         }
     }
@@ -117,6 +121,12 @@ struct TelaInicio: View {
         let hoje = DiaCivil.hoje()
         let previsoes = Array(e.previsoesPendentes.prefix(6))
         let faturas = e.faturasEmAberto(hoje: hoje)
+        // Vencimentos de dívidas pagas por você nos próximos 30 dias (folha não entra: já vem descontada).
+        let dividas = e.dividasAtivas.compactMap { d -> VencimentoDivida? in
+            guard !d.cobrancaEmFolha, let p = d.parcela, let v = e.situacao(d, hoje: hoje).proximoVencimento,
+                  v <= hoje.somandoDias(30) else { return nil }
+            return VencimentoDivida(divida: d, vence: v, parcela: p)
+        }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 TituloSecaoRumo(titulo: "Agenda")
@@ -128,7 +138,7 @@ struct TelaInicio: View {
                 }
                 .padding(.top, 8)
             }
-            if previsoes.isEmpty && faturas.isEmpty {
+            if previsoes.isEmpty && faturas.isEmpty && dividas.isEmpty {
                 Text("Nada agendado. Agende o que você já sabe que vai pagar ou receber.")
                     .font(.subheadline).foregroundStyle(RumoCor.secundario)
                     .cartaoRumo(24)
@@ -140,6 +150,15 @@ struct TelaInicio: View {
                                         titulo: "Fatura \(e.cartao(f.cartaoID)?.apelido ?? "")",
                                         detalhe: "vence \(f.vencimento.rotulo(hoje: hoje).lowercased())",
                                         valor: -f.aberto, vencido: f.vencimento < hoje, oculto: oculto)
+                        }
+                        .buttonStyle(.plain)
+                        Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
+                    }
+                    ForEach(dividas) { item in
+                        Button { folha = .divida(item.divida.id) } label: {
+                            LinhaAgenda(icone: item.divida.tipo.icone, titulo: "Parcela · \(item.divida.credor)",
+                                        detalhe: "vence \(item.vence.rotulo(hoje: hoje).lowercased())",
+                                        valor: -item.parcela, vencido: item.vence < hoje, oculto: oculto)
                         }
                         .buttonStyle(.plain)
                         Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
@@ -165,6 +184,13 @@ struct TelaInicio: View {
             }
         }
     }
+}
+
+struct VencimentoDivida: Identifiable {
+    let divida: Divida
+    let vence: DiaCivil
+    let parcela: Int
+    var id: UUID { divida.id }
 }
 
 struct LinhaAgenda: View {
@@ -195,24 +221,91 @@ struct LinhaAgenda: View {
     }
 }
 
-/// Resumo do mês: entradas, saídas de caixa e consumo (inclui o cartão por competência).
-struct ResumoMes: View {
+/// Etapa 09: cartão verde do mês com números conferíveis.
+/// Consumo = à vista + parcelas do cartão deste ciclo + juros de dívidas. Pagar fatura ou o principal de dívida não entra.
+struct PainelMes: View {
     let estado: EstadoPessoal
     let oculto: Bool
+    var definirOrcamento: () -> Void = {}
+    @State private var diaEscolhido: DiaCivil?
 
     var body: some View {
-        let c = DiaCivil.hoje().competencia
-        let entradas = estado.entradas(em: c)
-        let saidas = estado.saidasDeCaixa(em: c)
-        let consumo = estado.consumo(em: c)
+        let hoje = DiaCivil.hoje()
+        let r = estado.resumo(hoje.competencia, hoje: hoje)
+        let maior = max(r.dias.map(\.total).max() ?? 0, 1)
         VStack(alignment: .leading, spacing: 14) {
-            Text("Em \(c.nome)").font(.subheadline).foregroundStyle(.white.opacity(0.92))
-            HStack(alignment: .top) {
-                bloco("Entrou", entradas)
-                bloco("Saiu da conta", saidas)
-                bloco("Gastei", consumo)
+            HStack {
+                Text("Gastei em \(r.competencia.nome)").font(.subheadline).foregroundStyle(.white.opacity(0.92))
+                Spacer()
+                if r.orcamento == nil {
+                    Button("Definir orçamento", action: definirOrcamento)
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .foregroundStyle(RumoCor.destaque)
+                        .background(Capsule().fill(.white))
+                }
             }
-            Text("\"Gastei\" soma o que você gastou à vista e as parcelas do cartão deste mês. Pagar a fatura não conta de novo.")
+            Text(oculto ? "R$ ••••" : Dinheiro.texto(r.consumo))
+                .font(.system(size: 34, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .accessibilityLabel(oculto ? "Valor oculto" : Dinheiro.texto(r.consumo))
+
+            // Uma barra por dia do mês; tocar mostra o que explica a soma.
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(r.dias) { d in
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(d.dia == diaEscolhido ? RumoCor.texto : (d.dia > hoje ? Color.white.opacity(0.18) : Color.white.opacity(0.55)))
+                        .frame(height: oculto ? 6 : max(4, 60 * CGFloat(d.total) / CGFloat(maior)))
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture { diaEscolhido = diaEscolhido == d.dia ? nil : d.dia }
+                        .accessibilityElement()
+                        .accessibilityLabel("Dia \(d.dia.dia): \(oculto ? "valor oculto" : Dinheiro.texto(d.total))")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { diaEscolhido = d.dia }
+                }
+            }
+            .frame(height: 64, alignment: .bottom)
+
+            if let dia = diaEscolhido {
+                let itens = estado.itensDoDia(dia)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(dia.rotulo(hoje: hoje)).font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                    if itens.isEmpty {
+                        Text("Nenhum gasto neste dia.").font(.footnote).foregroundStyle(.white.opacity(0.9))
+                    }
+                    ForEach(Array(itens.enumerated()), id: \.offset) { _, item in
+                        HStack {
+                            Text((item.cartao ? "💳 " : "") + item.descricao).lineLimit(1)
+                            Spacer()
+                            Text(oculto ? "••••" : Dinheiro.texto(item.valor)).monospacedDigit()
+                        }
+                        .font(.footnote).foregroundStyle(.white)
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color.black.opacity(0.18)))
+            }
+
+            if let pct = r.percentual, let orc = r.orcamento, let resto = r.restante {
+                BarraRumo(fracao: Double(min(pct, 100)) / 100, cor: pct > 100 ? RumoCor.erroFundo : RumoCor.texto,
+                          trilho: .white.opacity(0.45))
+                HStack {
+                    Text(oculto ? "\(pct)% do orçamento" : "\(pct)% de \(Dinheiro.texto(orc))")
+                        .font(.footnote).foregroundStyle(.white.opacity(0.95))
+                    Spacer()
+                    Text(resto >= 0 ? (oculto ? "dentro do orçamento" : "\(Dinheiro.texto(resto)) restantes")
+                                    : (oculto ? "acima do orçamento" : "\(Dinheiro.texto(-resto)) acima"))
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                }
+            }
+
+            HStack(alignment: .top) {
+                bloco("Entrou", r.entradas)
+                bloco("Saiu da conta", r.saidasCaixa)
+                bloco("Previsto", r.previsto)
+            }
+            Text(detalheConsumo(r))
                 .font(.caption).foregroundStyle(.white.opacity(0.9))
         }
         .padding(RumoEspaco.margem)
@@ -221,8 +314,22 @@ struct ResumoMes: View {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .fill(LinearGradient(colors: [RumoCor.verdeCartaoTopo, RumoCor.verdeCartaoBase],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(
+                    RadialGradient(colors: [RumoCor.brilhoLima.opacity(0.45), .clear],
+                                   center: .topTrailing, startRadius: 0, endRadius: 180)
+                        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                )
         )
         .shadow(color: RumoCor.verdeCartaoBase.opacity(0.25), radius: 18, y: 10)
+    }
+
+    private func detalheConsumo(_ r: ResumoMensal) -> String {
+        if oculto { return "Gastos à vista, parcelas do cartão deste mês e juros de dívidas." }
+        var partes = ["à vista \(Dinheiro.texto(r.consumoAvista))", "cartão \(Dinheiro.texto(r.consumoCartao))"]
+        if r.juros > 0 { partes.append("juros \(Dinheiro.texto(r.juros))") }
+        var t = partes.joined(separator: " · ")
+        if r.parcelasAnteriores > 0 { t += ". Inclui \(Dinheiro.texto(r.parcelasAnteriores)) de parcelas de compras antigas." }
+        return t + " Pagar a fatura não conta de novo."
     }
 
     private func bloco(_ titulo: String, _ valor: Int) -> some View {
@@ -235,6 +342,27 @@ struct ResumoMes: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Definir ou remover o orçamento do mês.
+struct EditorOrcamento: View {
+    @EnvironmentObject private var store: RumoStore
+    @State private var texto: String
+
+    init(atual: Int?) { _texto = State(initialValue: atual.map { Dinheiro.campo($0) } ?? "") }
+
+    var body: some View {
+        let valor = texto.isEmpty ? nil : Dinheiro.ler(texto)
+        FormularioRumo(titulo: "Orçamento do mês", podeSalvar: texto.isEmpty || (valor ?? 0) > 0) {
+            store.definirOrcamento(valor)
+        } conteudo: {
+            Section {
+                CampoValor(rotulo: "Orçamento", texto: $texto)
+            } footer: {
+                Text("Quanto você quer gastar por mês (à vista + cartão + juros). Deixe vazio para ficar sem orçamento.")
+            }
+        }
     }
 }
 

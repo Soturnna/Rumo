@@ -153,6 +153,13 @@ final class RumoStore: ObservableObject {
             } else if let p = l.pagamentoFaturaID {
                 e.lancamentos.removeAll { $0.id == id }
                 e.pagamentosFatura.removeAll { $0.id == p }
+            } else if let p = l.pagamentoDividaID {
+                // Excluir o lançamento de um pagamento de dívida = estornar o pagamento (o histórico fica).
+                e.lancamentos.removeAll { $0.id == id }
+                if let i = e.pagamentosDivida.firstIndex(where: { $0.id == p }) {
+                    e.pagamentosDivida[i].estornado = true
+                    e.pagamentosDivida[i].lancamentoID = nil
+                }
             } else {
                 e.lancamentos.removeAll { $0.id == id }
             }
@@ -313,6 +320,95 @@ final class RumoStore: ObservableObject {
             e.lancamentos.append(l)
             e.pagamentosFatura.append(PagamentoFatura(id: pagamentoID, cartaoID: cartaoID, ciclo: ciclo, valor: valor,
                                                       dia: dia, contaID: contaID, lancamentoID: l.id))
+        }
+    }
+
+    // MARK: Orçamento
+
+    func definirOrcamento(_ valor: Int?) {
+        aplicar(valor == nil ? "Orçamento removido" : "Orçamento definido") { e in
+            if let valor { guard valor > 0, valor <= Dinheiro.maximo else { throw ErroRumo.valorInvalido } }
+            e.orcamentoMensal = valor
+        }
+    }
+
+    // MARK: Dívidas
+
+    func salvarDivida(_ d: Divida) {
+        aplicar("Dívida \(d.credor) salva") { e in
+            guard !d.credor.trimmingCharacters(in: .whitespaces).isEmpty, d.saldoBase >= 0, d.saldoBase <= Dinheiro.maximo
+            else { throw ErroRumo.valorInvalido }
+            if let p = d.parcela { guard p > 0, p <= Dinheiro.maximo else { throw ErroRumo.valorInvalido } }
+            if let r = d.parcelasRestantes { guard (0...600).contains(r) else { throw ErroRumo.valorInvalido } }
+            if let i = e.dividas.firstIndex(where: { $0.id == d.id }) { e.dividas[i] = d } else { e.dividas.append(d) }
+        }
+    }
+
+    /// Saldo atualizado (do app do credor): vira a nova base; pagamentos anteriores ficam só no histórico.
+    func atualizarSaldo(divida id: UUID, saldo: Int, dia: DiaCivil) {
+        aplicar("Saldo da dívida atualizado") { e in
+            guard saldo >= 0, saldo <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
+            guard let i = e.dividas.firstIndex(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
+            e.dividas[i].saldoBase = saldo
+            e.dividas[i].dataBase = dia.somandoDias(1)
+            if saldo == 0 { e.dividas[i].quitada = true }
+        }
+    }
+
+    func marcarQuitada(_ id: UUID, _ quitada: Bool) {
+        aplicar(quitada ? "Dívida marcada como quitada" : "Dívida reaberta") { e in
+            guard let i = e.dividas.firstIndex(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
+            e.dividas[i].quitada = quitada
+        }
+    }
+
+    /// Registra um pagamento uma única vez (o id vem da prévia: repetir o gesto não duplica).
+    /// - Em folha, salário líquido: nada sai do caixa (já veio descontado).
+    /// - Em folha, salário bruto: sai do caixa, porque a entrada foi lançada antes do desconto.
+    /// - Fora da folha: sai da conta escolhida.
+    @discardableResult
+    func registrarPagamento(id: UUID, divida dividaID: UUID, previa: PreviaPagamento, dia: DiaCivil, contaID: UUID?,
+                            emFolha: Bool, modo: PagamentoDivida.ModoSalario?, competencia: Competencia?) -> Bool {
+        if estado.pagamentosDivida.contains(where: { $0.id == id }) { return true }
+        return aplicar("Pagamento registrado") { e in
+            guard let d = e.divida(dividaID) else { throw ErroRumo.naoEncontrado }
+            guard previa.valor > 0, previa.valor <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
+            let saiDoCaixa = !emFolha || modo == .bruto
+            if saiDoCaixa { guard let contaID, e.conta(contaID) != nil else { throw ErroRumo.semConta } }
+            var pag = PagamentoDivida(id: id, dividaID: dividaID, dia: dia, valor: previa.valor, juros: previa.juros,
+                                      encargos: previa.encargos, amortizacao: previa.amortizacao,
+                                      contaID: saiDoCaixa ? contaID : nil, emFolha: emFolha, modoSalario: emFolha ? modo : nil,
+                                      competencia: emFolha ? (competencia ?? dia.competencia) : nil,
+                                      parcelaIntegral: previa.parcelaIntegral)
+            if saiDoCaixa, let contaID {
+                let l = Lancamento(direcao: .saida, valor: previa.valor, dia: dia, contaID: contaID,
+                                   forma: emFolha ? .outro : .pix, categoriaID: nil,
+                                   descricao: emFolha ? "Consignado (desconto em folha) · \(d.credor)" : "Parcela · \(d.credor)",
+                                   origem: .pagamentoDivida, pagamentoDividaID: id)
+                e.lancamentos.append(l)
+                pag.lancamentoID = l.id
+            }
+            e.pagamentosDivida.append(pag)
+            // Quitação reconciliada: saldo zerado com composição conhecida.
+            let s = e.situacao(d)
+            if s.saldo == 0 && !s.saldoAConfirmar, let i = e.dividas.firstIndex(where: { $0.id == d.id }) {
+                e.dividas[i].quitada = true
+            }
+        }
+    }
+
+    /// Estorno: o pagamento fica no histórico marcado como estornado; o dinheiro volta para a conta.
+    func estornarPagamento(_ id: UUID) {
+        aplicar("Pagamento estornado") { e in
+            guard let i = e.pagamentosDivida.firstIndex(where: { $0.id == id }), !e.pagamentosDivida[i].estornado
+            else { throw ErroRumo.naoEncontrado }
+            e.pagamentosDivida[i].estornado = true
+            if let lid = e.pagamentosDivida[i].lancamentoID {
+                e.lancamentos.removeAll { $0.id == lid }
+                e.pagamentosDivida[i].lancamentoID = nil
+            }
+            let did = e.pagamentosDivida[i].dividaID
+            if let j = e.dividas.firstIndex(where: { $0.id == did }) { e.dividas[j].quitada = false }
         }
     }
 

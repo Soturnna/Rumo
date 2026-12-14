@@ -369,6 +369,8 @@ struct BarraRumo: View {
 /// Trilho fosco com puxador verde. Nesta etapa só demonstra o gesto: nada é gravado.
 struct TrilhoDeslizar: View {
     let titulo: String
+    var textoConcluido = "Demonstração: nada foi registrado"
+    var dicaAcessibilidade = "Demonstração. Deslize ou use a ação para ver o gesto; nada é registrado."
     var aoConcluir: () -> Void = {}
 
     @State private var deslocamento: CGFloat = 0
@@ -381,7 +383,7 @@ struct TrilhoDeslizar: View {
         GeometryReader { geo in
             let limite = max(geo.size.width - puxador - 8, 1)
             ZStack(alignment: .leading) {
-                Text(concluido ? "Demonstração: nada foi registrado" : titulo)
+                Text(concluido ? textoConcluido : titulo)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(RumoCor.secundario)
                     .frame(maxWidth: .infinity)
@@ -416,8 +418,8 @@ struct TrilhoDeslizar: View {
         .frame(height: 68)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(titulo)
-        .accessibilityHint("Demonstração. Deslize ou use a ação para ver o gesto; nada é registrado.")
-        .accessibilityAction(named: "Confirmar (demonstração)") { concluir() }
+        .accessibilityHint(dicaAcessibilidade)
+        .accessibilityAction(named: "Confirmar") { concluir() }
     }
 
     private func concluir() {

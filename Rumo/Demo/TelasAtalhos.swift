@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import PhotosUI
 
 // MARK: - Importar
 
@@ -19,6 +20,9 @@ struct TelaImportar: View {
     @State private var confirmar = false
     @State private var loteParaDesfazer: LoteImportacao?
     @State private var aviso: String?
+    @State private var prints: [PhotosPickerItem] = []
+    @State private var lendoPrints = false
+    @State private var dividaPorPrint = false
 
     private var e: EstadoPessoal { store.estado }
     private var cartao: Cartao? { e.cartao(cartaoID) }
@@ -65,11 +69,37 @@ struct TelaImportar: View {
                 .buttonStyle(.plain)
                 .disabled(cartaoID == nil)
 
-                Group {
-                    opcaoFutura(icone: "photo.on.rectangle", titulo: "Prints da fatura", etapa: "Etapa 08")
-                    opcaoFutura(icone: "doc.text.viewfinder", titulo: "Print de uma dívida", etapa: "Etapa 12")
+                PhotosPicker(selection: $prints, maxSelectionCount: LeitorPrints.limitePrints, matching: .images) {
+                    HStack(spacing: 12) {
+                        IconeLista(icone: "photo.on.rectangle")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Prints da fatura").font(.body.weight(.medium)).foregroundStyle(RumoCor.texto)
+                            Text("Para bancos que não exportam arquivo. Escolha na ordem, de cima para baixo.")
+                                .font(.footnote).foregroundStyle(RumoCor.secundario)
+                        }
+                        Spacer()
+                    }
+                    .padding(14)
+                    .vidroClaro(22)
                 }
-                .desligado()
+                .buttonStyle(.plain)
+                .disabled(cartaoID == nil || lendoPrints)
+
+                if lendoPrints { ProgressView("Lendo os prints no iPhone…").tint(RumoCor.destaque) }
+
+                Button { dividaPorPrint = true } label: {
+                    HStack(spacing: 12) {
+                        IconeLista(icone: "doc.text.viewfinder")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Print de uma dívida").font(.body.weight(.medium)).foregroundStyle(RumoCor.texto)
+                            Text("Preenche os campos para você conferir").font(.footnote).foregroundStyle(RumoCor.secundario)
+                        }
+                        Spacer()
+                    }
+                    .padding(14)
+                    .vidroClaro(22)
+                }
+                .buttonStyle(.plain)
 
                 if let erro {
                     Label(erro, systemImage: "exclamationmark.triangle.fill")
@@ -93,6 +123,8 @@ struct TelaImportar: View {
             .ignoresSafeArea()
         }
         .sheet(isPresented: $novoCartao) { EditorCartao() }
+        .sheet(isPresented: $dividaPorPrint) { LerDividaPorPrint() }
+        .onChange(of: prints) { _, itens in if !itens.isEmpty { lerPrints(itens) } }
         .confirmationDialog("Importar \(selecionados.count) itens?", isPresented: $confirmar, titleVisibility: .visible) {
             Button("Importar") { gravar() }
         } message: {
@@ -144,6 +176,33 @@ struct TelaImportar: View {
             arquivo = nil
             previa = nil
             self.erro = (error as? LocalizedError)?.errorDescription ?? "Não consegui ler este arquivo."
+        }
+    }
+
+    /// Etapa 08: texto reconhecido no iPhone, prints sobrepostos juntados sem perder compras.
+    /// As imagens e o texto bruto não são guardados.
+    private func lerPrints(_ itens: [PhotosPickerItem]) {
+        erro = nil
+        lendoPrints = true
+        Task {
+            defer { lendoPrints = false; prints = [] }
+            var textos: [[TrechoTexto]] = []
+            var juntos = Data()
+            for item in itens {
+                guard let dados = try? await item.loadTransferable(type: Data.self) else { continue }
+                juntos.append(dados)
+                textos.append((try? await LeitorImagem.trechos(de: dados)) ?? [])
+            }
+            do {
+                let lido = try LeitorPrints.fatura(prints: textos)
+                arquivo = lido
+                hashArquivo = Importador.hash(juntos)
+                remontar(ciclo: nil)
+            } catch {
+                arquivo = nil
+                previa = nil
+                self.erro = (error as? LocalizedError)?.errorDescription ?? "Não encontrei compras nesses prints."
+            }
         }
     }
 
@@ -199,6 +258,10 @@ struct TelaImportar: View {
                 Text("Selecionado (\(selecionados.count))").fontWeight(.semibold)
                 Spacer()
                 Text(Dinheiro.texto(previa.liquido(selecionados))).fontWeight(.semibold).monospacedDigit()
+            }
+            if previa.formato == FaturaArquivo.Formato.prints.rawValue {
+                Text("Confira a soma com o total da fatura no app do banco. Valores incertos aparecem para revisão.")
+                    .font(.footnote).foregroundStyle(RumoCor.secundario)
             }
             if previa.liquido(selecionados) != previa.liquido {
                 Text("Diferença para o arquivo inteiro: \(Dinheiro.texto(previa.liquido - previa.liquido(selecionados))). Confira os itens desmarcados.")
@@ -375,6 +438,7 @@ struct TelaAjustes: View {
     @State private var editarCartao: Cartao?
     @State private var novoCartao = false
     @State private var categorias = false
+    @State private var orcamento = false
 
     private var e: EstadoPessoal { store.estado }
 
@@ -429,6 +493,11 @@ struct TelaAjustes: View {
                     linha("Categorias", "\(e.categorias.filter { !$0.arquivada }.count)", icone: "tag")
                 }
                 .buttonStyle(.plain)
+                Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
+                Button { orcamento = true } label: {
+                    linha("Orçamento do mês", e.orcamentoMensal.map { Dinheiro.texto($0) } ?? "sem orçamento", icone: "chart.bar")
+                }
+                .buttonStyle(.plain)
             }
             grupo("Assistente") {
                 linha("Chave do Gemini", "desligado por enquanto", icone: "key")
@@ -456,6 +525,7 @@ struct TelaAjustes: View {
         .sheet(item: $editarCartao) { EditorCartao(cartao: $0) }
         .sheet(isPresented: $novoCartao) { EditorCartao() }
         .sheet(isPresented: $categorias) { ListaCategorias() }
+        .sheet(isPresented: $orcamento) { EditorOrcamento(atual: e.orcamentoMensal) }
         .sheet(isPresented: $mostrarGaleria) {
             ZStack {
                 FundoRumo()
