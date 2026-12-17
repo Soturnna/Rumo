@@ -25,7 +25,7 @@ final class AppLock: ObservableObject {
     init(relogio: @escaping () -> UInt64 = AppLock.monotonicNow) {
         self.relogio = relogio
         SettingsDefaults.register()
-        isLocked = UserDefaults.standard.bool(forKey: SettingsKey.requireAuth)
+        isLocked = UserDefaults.standard.bool(forKey: SettingsKey.requireAuth) && !ModoTesteUI.ativo
     }
 
     /// Voltou depois de 60 segundos ou mais fora do app: pede o Face ID de novo.

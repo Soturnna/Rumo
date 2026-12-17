@@ -1,0 +1,50 @@
+# Passeio pelas telas do Rumo no simulador, com dados INVENTADOS (modo de teste).
+# Roda no GitHub Actions a cada commit; os prints saem como artefato "telas-<build>".
+appId: br.com.soturnna.rumo
+name: Rumo · telas principais
+---
+- launchApp:
+    clearState: true
+    arguments:
+      RumoTesteUI: "true"
+
+# Início: saudação, saldo negativo com sinal, orçamento.
+- extendedWaitUntil:
+    visible: "Saldo nas contas"
+    timeout: 20000
+- assertVisible: "Olá, Marcos"
+- assertVisible: "−R\\$ 10,00"
+- assertVisible: ".*de R\\$ 1\\.000,00"
+- takeScreenshot: 01-inicio
+- scroll
+- takeScreenshot: 02-inicio-agenda
+
+# Lançamentos: conta, cartão e compra parcelada.
+- tapOn: "Lançamentos"
+- assertVisible: "Mercado exemplo"
+- assertVisible: "Cartão exemplo"
+- takeScreenshot: 03-lancamentos
+
+# Devo: parcela calculada sem juros, folha e aviso de parcela que falta.
+- tapOn: "Devo"
+- assertVisible: "Sai por mês"
+- assertVisible: "Pessoa exemplo"
+- assertVisible: "Consignado exemplo"
+- assertVisible: ".*parcela não informada.*"
+- takeScreenshot: 04-devo
+- scroll
+- takeScreenshot: 05-devo-fim
+
+# Meta e Assistente.
+- tapOn: "Meta"
+- takeScreenshot: 06-meta
+- tapOn: "Assistente"
+- takeScreenshot: 07-assistente
+
+# Ajustes: versão visível.
+- tapOn: "Início"
+- tapOn: "Ajustes"
+- scrollUntilVisible:
+    element: "Versão.*"
+    direction: DOWN
+- takeScreenshot: 08-ajustes

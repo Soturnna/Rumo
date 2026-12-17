@@ -49,7 +49,10 @@ final class RumoStore: ObservableObject {
         if bloqueio == nil { completarSeriesSilencioso() }
     }
 
-    static func principal() -> RumoStore { RumoStore(armazem: ArmazemCofre()) }
+    static func principal() -> RumoStore {
+        if ModoTesteUI.ativo { return RumoStore(armazem: ArmazemMemoria(ModoTesteUI.estado())) }
+        return RumoStore(armazem: ArmazemCofre())
+    }
 
     // MARK: Núcleo
 

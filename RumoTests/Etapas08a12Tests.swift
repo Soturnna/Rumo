@@ -226,3 +226,20 @@ final class AjustesPrintsTests: XCTestCase {
         XCTAssertEqual(e.dividas[0].textoJuros, "sem juros")
     }
 }
+
+/// Modo de teste de interface (Maestro): dados inventados coerentes com o roteiro.
+final class ModoTesteUITests: XCTestCase {
+    func testEstadoDeExemploBateComORoteiro() {
+        let e = ModoTesteUI.estado(hoje: DiaCivil(ano: 2026, mes: 12, dia: 17))
+        XCTAssertEqual(e.saldo(conta: e.contas[0].id), -1_000)
+        XCTAssertEqual(e.orcamentoMensal, 100_000)
+        XCTAssertEqual(e.dividas.map(\.tipo), [.pessoa, .financeira, .consignado])
+        XCTAssertNil(e.dividas[1].taxa, "taxa desconhecida não vira 0%")
+    }
+
+    func testStoreDoModoTesteNaoUsaOCofre() {
+        let s = RumoStore(armazem: ArmazemMemoria(ModoTesteUI.estado()))
+        XCTAssertNil(s.bloqueio)
+        XCTAssertEqual(s.estado.contas.first?.nome, "Conta exemplo")
+    }
+}

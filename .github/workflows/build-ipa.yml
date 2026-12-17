@@ -120,6 +120,81 @@ jobs:
             Rumo.ipa.sha256
           retention-days: 30
 
+  # 2b) Passeio pelas telas com o Maestro no simulador (dados inventados, build Debug).
+  # Não trava a Release: se falhar, o build aparece com o X e os prints mostram onde.
+  interface:
+    name: Testar telas (Maestro)
+    needs: segredos
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      MAESTRO_VERSION: "2.13.0"
+      MAESTRO_SHA256: "ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff"
+      MAESTRO_CLI_NO_ANALYTICS: "1"
+      MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+
+      - name: Instalar XcodeGen e Maestro (versões fixas, hash conferido)
+        run: |
+          curl -fsSL -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          curl -fsSL -o maestro.zip "https://github.com/mobile-dev-inc/maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip"
+          echo "${MAESTRO_SHA256}  maestro.zip" | shasum -a 256 -c -
+          unzip -q maestro.zip -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+          J="${JAVA_HOME_21_arm64:-${JAVA_HOME_21_X64:-${JAVA_HOME_17_arm64:-$JAVA_HOME_17_X64}}}"
+          echo "JAVA_HOME=$J" >> "$GITHUB_ENV"
+
+      - name: Compilar Debug para o simulador
+        run: |
+          set -o pipefail
+          xcodegen generate
+          xcodebuild -project Rumo.xcodeproj -scheme Rumo -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            build > simbuild.log 2>&1 || { grep -E "error:" simbuild.log | sort -u | head -40; exit 1; }
+
+      - name: Ligar o simulador e instalar
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          best = None
+          for rt, items in d.items():
+              if "iOS" not in rt: continue
+              v = tuple(int(x) for x in rt.split("iOS-")[1].split("-") if x.isdigit())
+              for i in items:
+                  if i["name"].startswith("iPhone") and "Pro" in i["name"] and "Max" not in i["name"] and (best is None or v > best[0]):
+                      best = (v, i["udid"], i["name"])
+          print(best[1]); print(best[2] + " iOS " + ".".join(map(str, best[0])), file=sys.stderr)')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" simbuild/Build/Products/Debug-iphonesimulator/Rumo.app
+
+      - name: Rodar o Maestro
+        run: |
+          maestro --version
+          mkdir -p telas && cd telas
+          maestro --device "$UDID" test "$GITHUB_WORKSPACE/.maestro" \
+            --format junit --output relatorio.xml --test-output-dir saida
+
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: telas-${{ github.run_number }}-${{ github.run_attempt }}
+          path: telas
+          retention-days: 14
+
   # 3) Única etapa com permissão de escrita: cria a Release no SHA exato do commit.
   publicar:
     name: Publicar Release
