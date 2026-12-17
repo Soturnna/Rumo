@@ -169,8 +169,8 @@ struct ValorGrande: View {
                 Text("R$ ").foregroundStyle(RumoCor.apagado)
                 + Text("••••").foregroundStyle(RumoCor.texto)
             } else {
-                Text("R$ ").foregroundStyle(RumoCor.apagado)
-                + Text(p.inteiro).foregroundStyle(RumoCor.texto)
+                Text(centavos < 0 ? "−R$ " : "R$ ").foregroundStyle(centavos < 0 ? RumoCor.erro : RumoCor.apagado)
+                + Text(p.inteiro).foregroundStyle(centavos < 0 ? RumoCor.erro : RumoCor.texto)
                 + Text(",\(p.centavos)").foregroundStyle(RumoCor.apagado)
             }
         }
@@ -178,7 +178,7 @@ struct ValorGrande: View {
         .lineLimit(1)
         .minimumScaleFactor(0.5)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(oculto ? "Valor oculto" : DinheiroDemo.texto(centavos))
+        .accessibilityLabel(oculto ? "Valor oculto" : Dinheiro.texto(centavos))
     }
 }
 

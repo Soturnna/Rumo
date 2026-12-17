@@ -328,8 +328,8 @@ struct PainelMes: View {
         var partes = ["à vista \(Dinheiro.texto(r.consumoAvista))", "cartão \(Dinheiro.texto(r.consumoCartao))"]
         if r.juros > 0 { partes.append("juros \(Dinheiro.texto(r.juros))") }
         var t = partes.joined(separator: " · ")
-        if r.parcelasAnteriores > 0 { t += ". Inclui \(Dinheiro.texto(r.parcelasAnteriores)) de parcelas de compras antigas." }
-        return t + " Pagar a fatura não conta de novo."
+        if r.parcelasAnteriores > 0 { t += ". Inclui \(Dinheiro.texto(r.parcelasAnteriores)) de parcelas de compras antigas" }
+        return t + ". Pagar a fatura não conta de novo."
     }
 
     private func bloco(_ titulo: String, _ valor: Int) -> some View {
