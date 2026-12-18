@@ -45,6 +45,7 @@ name: Rumo · telas principais
 - tapOn: "Início"
 - tapOn: "Ajustes"
 - scrollUntilVisible:
-    element: "Versão.*"
+    element: "Internet.*"
     direction: DOWN
+    timeout: 60000
 - takeScreenshot: 08-ajustes

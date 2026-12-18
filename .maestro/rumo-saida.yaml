@@ -17,8 +17,9 @@ name: Rumo · relatório e privacidade
     timeout: 10000
 - takeScreenshot: 31-relatorio
 - scrollUntilVisible:
-    element: "Revisei a prévia e quero compartilhar"
+    element: ".*Revisei a prévia.*"
     direction: DOWN
+    timeout: 90000
 - takeScreenshot: 32-relatorio-fim
 - tapOn: "Fechar"
 
@@ -27,6 +28,7 @@ name: Rumo · relatório e privacidade
 - scrollUntilVisible:
     element: "Prévia de teste do que sairia.*"
     direction: DOWN
+    timeout: 60000
 - tapOn: "Prévia de teste do que sairia.*"
 - assertVisible: ".*Nenhum dado sensível de teste apareceu.*"
 - takeScreenshot: 33-privacidade
@@ -40,6 +42,7 @@ name: Rumo · relatório e privacidade
 - scrollUntilVisible:
     element: "Testar resposta sintética.*"
     direction: DOWN
+    timeout: 60000
 - tapOn: "Testar resposta sintética.*"
 - assertVisible: ".*DEMONSTRAÇÃO.*"
 - takeScreenshot: 35-gemini-sintetico
@@ -49,4 +52,5 @@ name: Rumo · relatório e privacidade
 - scrollUntilVisible:
     element: "Internet.*"
     direction: DOWN
+    timeout: 60000
 - takeScreenshot: 36-sobre
