@@ -116,6 +116,16 @@ final class MetaMudancaTests: XCTestCase {
         XCTAssertNil(s.chegada)
     }
 
+    func testMetaEDecisoesSobrevivemAoCofre() throws {
+        var e = EstadoPessoal()
+        e.meta = MetaMudanca(caucao: 1_000, criadaEm: dia(2026, 12, 1))
+        e.movimentosMeta = [MovimentoMeta(tipo: .aporte, valor: 500, dia: dia(2026, 12, 2))]
+        e.decisoesGastos = ["delivery|delivery": .vouCortar]
+        e.limitesGastos = LimitesGastos(valorPequeno: 3_000)
+        let volta = try JSONDecoder().decode(EstadoPessoal.self, from: JSONEncoder().encode(e))
+        XCTAssertEqual(volta, e)
+    }
+
     func testCofreAntigoSemMetaContinuaAbrindo() throws {
         let antigo = #"{"versao":1,"contas":[],"lancamentos":[]}"#
         let e = try JSONDecoder().decode(EstadoPessoal.self, from: Data(antigo.utf8))
