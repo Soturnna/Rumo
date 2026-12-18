@@ -112,6 +112,35 @@ jobs:
           shasum -a 256 Rumo.ipa > Rumo.ipa.sha256
           cat Rumo.ipa.sha256
 
+      # Cópia de TESTE para o iPhone (outro nome, dados inventados, sem cofre nem Face ID).
+      # Vai só para o artefato "rumo-teste-N", nunca para a Release.
+      - name: Compilar a cópia de teste (Rumo Teste)
+        run: |
+          set -euo pipefail
+          xcodebuild -project Rumo.xcodeproj -scheme Rumo -configuration Debug \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath buildteste \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG RUMO_TESTE_UI' \
+            PRODUCT_BUNDLE_IDENTIFIER=br.com.soturnna.rumo.teste ENABLE_DEBUG_DYLIB=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} RUMO_COMMIT=${{ github.sha }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > teste.log 2>&1 || { grep -E "error:" teste.log | sort -u | head -40; exit 1; }
+          APP=buildteste/Build/Products/Debug-iphoneos/Rumo.app
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Rumo Teste" "$APP/Info.plist" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Rumo Teste" "$APP/Info.plist"
+          rm -rf PayloadTeste && mkdir -p PayloadTeste/Payload
+          ditto "$APP" PayloadTeste/Payload/Rumo.app
+          (cd PayloadTeste && ditto -c -k --sequesterRsrc --keepParent Payload ../Rumo-teste.ipa)
+          shasum -a 256 Rumo-teste.ipa | tee Rumo-teste.ipa.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rumo-teste-${{ github.run_number }}
+          path: |
+            Rumo-teste.ipa
+            Rumo-teste.ipa.sha256
+          retention-days: 14
+          overwrite: true
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rumo-${{ github.run_number }}

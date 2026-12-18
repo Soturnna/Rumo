@@ -5,7 +5,10 @@ import Foundation
 /// Só existe em builds de depuração: o app instalado (Release) nunca entra aqui.
 /// Abre sem Face ID, com dados INVENTADOS só na memória (nada vai para o cofre).
 enum ModoTesteUI {
-    #if DEBUG
+    #if RUMO_TESTE_UI
+    /// Build "Rumo Teste" (artefato separado, nunca a Release): sempre em modo de teste.
+    static let ativo = true
+    #elseif DEBUG
     /// Ligado por argumento de lançamento: `-RumoTesteUI true`.
     static var ativo: Bool {
         ProcessInfo.processInfo.arguments.contains("-RumoTesteUI")
