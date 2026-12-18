@@ -70,8 +70,12 @@ struct SimularMudanca: View {
                     }
 
                     if !achados.isEmpty {
-                        Section("Cortar um gasto") {
-                            ForEach(achados) { a in corteView(a) }
+                        Section {
+                            ForEach(achados) { a in corteView(a, sobreposto: sobreposicao(a, achados)) }
+                        } header: {
+                            Text("Cortar um gasto")
+                        } footer: {
+                            Text("Achados com os mesmos gastos (ex.: delivery e compras pequenas) não podem ser cortados duas vezes.")
                         }
                     }
                     if !ativas.isEmpty {
@@ -146,11 +150,21 @@ struct SimularMudanca: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func corteView(_ a: AchadoGasto) -> some View {
+    /// Outro achado já ligado que tem algum dos mesmos gastos (impede contar o mesmo corte duas vezes).
+    private func sobreposicao(_ a: AchadoGasto, _ todos: [AchadoGasto]) -> String? {
+        let meus = Set(a.itens.map(\.id))
+        return todos.first { o in o.id != a.id && cortes[o.id]?.ligado == true && !meus.isDisjoint(with: o.itens.map(\.id)) }?.titulo
+    }
+
+    private func corteView(_ a: AchadoGasto, sobreposto: String?) -> some View {
         let b = Binding<Corte>(get: { cortes[a.id] ?? Corte(valor: (a.mediaMensal ?? a.valorMes) > 0 ? Dinheiro.campo(a.mediaMensal ?? a.valorMes) : "") },
                                set: { cortes[a.id] = $0 })
         return VStack(alignment: .leading, spacing: 6) {
             Toggle(a.titulo, isOn: b.ligado)
+                .disabled(sobreposto != nil && !b.wrappedValue.ligado)
+            if let s = sobreposto, !b.wrappedValue.ligado {
+                Text("Mesmos gastos de \(s).").font(.caption).foregroundStyle(RumoCor.secundario)
+            }
             if b.wrappedValue.ligado {
                 HStack {
                     Text("Corte por mês").font(.footnote)
