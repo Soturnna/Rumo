@@ -298,3 +298,27 @@ jobs:
           mkdir conferir && cd conferir
           gh release download "rumo-build-${{ github.run_number }}-${{ github.run_attempt }}" -R "${{ github.repository }}"
           sha256sum -c Rumo.ipa.sha256
+
+      # Cópia de teste (dados inventados) numa pré-release separada, para instalar por URL
+      # no iPhone sem mexer no app de verdade. Nunca é marcada como "latest".
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.atual.outputs.publicar == 'true'
+        with:
+          name: rumo-teste-${{ github.run_number }}
+          path: teste
+
+      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        if: steps.atual.outputs.publicar == 'true'
+        with:
+          tag_name: rumo-teste-${{ github.run_number }}-${{ github.run_attempt }}
+          target_commitish: ${{ github.sha }}
+          name: Rumo Teste · build ${{ github.run_number }} (dados inventados)
+          prerelease: true
+          make_latest: false
+          files: |
+            teste/Rumo-teste.ipa
+            teste/Rumo-teste.ipa.sha256
+          body: |
+            Cópia de TESTE: outro app no iPhone ("Rumo Teste", br.com.soturnna.rumo.teste), só com dados inventados,
+            sem cofre e sem Face ID. Não substitui o Rumo. Commit ${{ github.sha }}.
+

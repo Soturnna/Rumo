@@ -14,7 +14,7 @@ name: Rumo · ações principais
 - tapOn: "Gasto"
 - assertVisible: "Novo gasto"
 - tapOn:
-    id: "Valor"
+    id: "campo-valor"
 - inputText: "25,50"
 - takeScreenshot: 11-novo-gasto
 - tapOn: "Salvar"

@@ -62,6 +62,7 @@ struct CampoValor: View {
                     .font(.system(size: 34, weight: .light).monospacedDigit())
                     .foregroundStyle(RumoCor.texto)
                     .accessibilityLabel(rotulo)
+                    .accessibilityIdentifier("campo-valor")
             }
             if !texto.isEmpty && (valor == nil || valor == 0) {
                 Text("Valor inválido. Use até duas casas depois da vírgula, como 1.234,56.")
