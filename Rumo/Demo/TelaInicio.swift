@@ -36,6 +36,8 @@ struct TelaInicio: View {
             } else {
                 acoes
                 PainelMes(estado: e, oculto: oculto, definirOrcamento: { folha = .orcamento })
+                ResumoMetaInicio(estado: e, oculto: oculto)
+                CartaoGastosRevisar()
                 agenda
             }
         }
@@ -489,5 +491,34 @@ struct AvisoDemo: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: texto)
+    }
+}
+
+/// Etapa 14 · Resumo da meta no Início (só aparece com meta criada).
+struct ResumoMetaInicio: View {
+    let estado: EstadoPessoal
+    let oculto: Bool
+
+    var body: some View {
+        if let s = estado.situacaoMeta() {
+            HStack(spacing: 12) {
+                IconeLista(icone: "flag.checkered")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Meta da mudança").font(.body.weight(.medium)).foregroundStyle(RumoCor.texto)
+                    Text(texto(s)).font(.footnote).foregroundStyle(RumoCor.secundario)
+                }
+                Spacer()
+            }
+            .padding(14)
+            .vidroClaro(22)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func texto(_ s: SituacaoMeta) -> String {
+        if s.atingida { return "Meta completa" }
+        let valores = oculto ? "R$ •••• de R$ ••••" : "\(Dinheiro.texto(s.reservado)) de \(Dinheiro.texto(s.total))"
+        if let c = s.chegada { return "\(valores) · chega em \(c.curto)" }
+        return "\(valores) · sem data no ritmo atual"
     }
 }

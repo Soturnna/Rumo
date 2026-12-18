@@ -1,0 +1,64 @@
+# Etapas 13–17 com dados INVENTADOS: estratégias, meta, simulação, gastos a revisar e assistente.
+appId: br.com.soturnna.rumo
+name: Rumo · planejamento e assistente
+---
+- launchApp:
+    clearState: true
+    arguments:
+      RumoTesteUI: "true"
+- extendedWaitUntil:
+    visible: "Saldo nas contas"
+    timeout: 20000
+
+# 15 · Gastos a revisar (Início).
+- scrollUntilVisible:
+    element: "Gastos a revisar.*"
+    direction: DOWN
+- takeScreenshot: 21-inicio-meta-e-achados
+- tapOn: "Gastos a revisar.*"
+- assertVisible: "Gastos a revisar"
+- assertVisible: ".*Streaming exemplo.*"
+- takeScreenshot: 22-gastos-a-revisar
+- tapOn: "Fechar"
+
+# 13 · Estratégias (Devo).
+- tapOn: "Devo"
+- scrollUntilVisible:
+    element: "Comparar avalanche e bola de neve.*"
+    direction: DOWN
+- tapOn: "Comparar avalanche e bola de neve.*"
+- assertVisible: "Avalanche.*"
+- takeScreenshot: 23-estrategias
+- tapOn: "Fechar"
+
+# 14 · Meta.
+- tapOn: "Meta"
+- assertVisible: "Reservado para a mudança"
+- assertVisible: "No ritmo atual você chega em.*"
+- takeScreenshot: 24-meta
+- scrollUntilVisible:
+    element: "Simular o que antecipa a mudança"
+    direction: DOWN
+- takeScreenshot: 25-meta-fim
+# 16 · Simular.
+- tapOn: "Simular o que antecipa a mudança"
+- assertVisible: "Com as mudanças.*"
+- takeScreenshot: 26-simular
+- tapOn: "Fechar"
+
+# 17 · Assistente: consulta e proposta confirmada.
+- tapOn: "Assistente"
+- tapOn: "Quanto devo?"
+- assertVisible: "Você deve.*"
+- tapOn:
+    id: "campo-assistente"
+- inputText: "amanhã vou gastar 200 em presente"
+- tapOn: "Enviar"
+- assertVisible: "Proposta: gasto planejado"
+- takeScreenshot: 27-assistente-proposta
+- scrollUntilVisible:
+    element: "Confirmar"
+    direction: DOWN
+- tapOn: "Confirmar"
+- assertVisible: ".*Compromisso agendado.*"
+- takeScreenshot: 28-assistente-confirmado

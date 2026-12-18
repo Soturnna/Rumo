@@ -19,6 +19,11 @@ Repositório público desde 13/12/2026 (minutos do Actions). Origem: snapshot de
 | 11 · Registrar parcelas e consignado | Em validação (lote 08–12) | idem | idem | idem |
 | 12 · Dívida por imagem | Em validação (lote 08–12) | idem | idem | idem |
 | A1 · Correções da auditoria de 17/12 | Em validação | Testes `AuditoriaTests` no Actions | Teste no iPhone (privacidade das folhas, cópia de segurança) | Marcos testar no iPhone |
+| 13 · Comparar estratégias | Em validação (lote 13–17) | Testes `Etapas13a17Tests` + Maestro | Teste no iPhone | Marcos testar no iPhone |
+| 14 · Meta da mudança | Em validação (lote 13–17) | idem | idem | idem |
+| 15 · Gastos a revisar | Em validação (lote 13–17) | idem | idem | idem |
+| 16 · O que antecipa a mudança | Em validação (lote 13–17) | idem | idem | idem |
+| 17 · Assistente local por texto | Em validação (lote 13–17) | idem | idem | idem |
 
 ## Decisões
 
@@ -29,3 +34,4 @@ Repositório público desde 13/12/2026 (minutos do Actions). Origem: snapshot de
 - Etapas 03–07: Marcos pediu para fazer cinco etapas de uma vez, com uma validação só no iPhone ao final.
 - Auditoria de 17/12 (GPT, validada pelo Claude): projeção de 30 dias com faturas e parcelas; estorno único de pagamento de dívida; parcela calculada vale no pagamento; "Atualizar saldo" não devolve parcelas pagas; cartão arquivado não muda histórico; FITID na importação; sinais ambíguos não invertem sozinhos; linhas rejeitadas visíveis; capa e bloqueio numa janela por cima das folhas; cópia de segurança cifrada; só o último commit da main vira Release.
 - Dois agentes no repositório: só o Claude faz commit na `main`; o GPT audita e propõe por branch/PR.
+- Etapas 13–17 num lote (pedido do Marcos em 17/12). Esquema do cofre continua na versão 1: os campos novos (meta, movimentos, decisões e limites dos achados) são opcionais e um cofre antigo abre igual.

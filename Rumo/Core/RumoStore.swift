@@ -33,6 +33,8 @@ final class RumoStore: ObservableObject {
     /// Última ação que dá para desfazer (aparece no aviso com o botão Desfazer).
     @Published private(set) var ultimaAcao: String?
     @Published var erro: String?
+    /// Muda a cada gravação: uma proposta do assistente feita antes de uma mudança fica velha.
+    @Published private(set) var versaoEstado = 0
 
     private let armazem: ArmazemEstado
     private var pilhaDesfazer: [(descricao: String, antes: EstadoPessoal)] = []
@@ -79,6 +81,7 @@ final class RumoStore: ObservableObject {
             ultimaAcao = descricao
         }
         estado = novo
+        versaoEstado += 1
         return true
     }
 
@@ -97,6 +100,7 @@ final class RumoStore: ObservableObject {
         }
         pilhaDesfazer.removeLast()
         estado = restaurado
+        versaoEstado += 1
         ultimaAcao = nil
     }
 
@@ -373,6 +377,109 @@ final class RumoStore: ObservableObject {
             e.dividas[i].saldoBase = saldo
             e.dividas[i].dataBase = dia
             if saldo == 0 { e.dividas[i].quitada = true; e.dividas[i].quitadaManual = nil }
+        }
+    }
+
+    // MARK: Assistente (Etapa 17) · ExecutorPropostas
+
+    /// Propostas já executadas nesta sessão (o segundo toque não duplica).
+    private var propostasExecutadas = Set<UUID>()
+
+    /// Único caminho do assistente para gravar: comando tipado, ID único, versão do estado e validação local.
+    /// Tudo numa mutação atômica (aplicar), desfazível.
+    func executar(_ p: PropostaAssistente) -> ResultadoExecucao {
+        if propostasExecutadas.contains(p.id) { return .jaFeito }
+        guard p.versaoEstado == versaoEstado else { return .desatualizada }
+        let faltam = p.pendencias(estado)
+        guard faltam.isEmpty else { return .incompleta(faltam) }
+        let ok: Bool
+        let descricao: String
+        switch p.tipo {
+        case .lancamento(let direcao):
+            let l = Lancamento(direcao: direcao, valor: p.valor!, dia: p.dia!, contaID: p.contaID!, forma: p.forma!,
+                               categoriaID: p.categoriaID, descricao: p.descricao)
+            descricao = direcao == .entrada ? "Entrada registrada" : "Gasto registrado"
+            ok = aplicar(descricao) { e in
+                guard l.valor > 0, l.valor <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
+                guard e.conta(l.contaID) != nil else { throw ErroRumo.semConta }
+                e.lancamentos.append(l)
+            }
+        case .previsao(let direcao):
+            let prev = Previsao(direcao: direcao, valor: p.valor!, dia: p.dia!, descricao: p.descricao.isEmpty ? "Agendado" : p.descricao,
+                                contaID: p.contaID, categoriaID: p.categoriaID)
+            descricao = "Compromisso agendado"
+            ok = aplicar(descricao) { e in
+                guard prev.valor > 0, prev.valor <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
+                e.previsoes.append(prev)
+            }
+        case .recategorizar:
+            descricao = "Categoria alterada"
+            ok = recategorizar(lancamentos: p.alvos, para: p.categoriaID!)
+        }
+        guard ok else { return .falhou(erro ?? "Não foi possível gravar.") }
+        propostasExecutadas.insert(p.id)
+        return .feito(descricao)
+    }
+
+    // MARK: Meta da mudança (Etapa 14)
+
+    func salvarMeta(_ meta: MetaMudanca) {
+        aplicar("Meta da mudança salva") { e in
+            for v in [meta.caucao, meta.frete, meta.moveis, meta.reserva, meta.inicial] {
+                guard v >= 0, v <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
+            }
+            if let r = meta.ritmoManual { guard abs(r) <= Dinheiro.maximo else { throw ErroRumo.valorInvalido } }
+            guard meta.total > 0 else { throw ErroRumo.valorInvalido }
+            e.meta = meta
+        }
+    }
+
+    /// Aporte = reservar parte do saldo que já existe (não é gasto, não sai do caixa). Retirada desfaz a reserva.
+    func movimentarMeta(_ tipo: MovimentoMeta.Tipo, valor: Int, dia: DiaCivil, nota: String? = nil) {
+        aplicar(tipo == .aporte ? "Valor reservado para a mudança" : "Valor tirado da reserva") { e in
+            guard e.meta != nil else { throw ErroRumo.naoEncontrado }
+            guard valor > 0, valor <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
+            if tipo == .retirada { guard valor <= e.reservadoMeta else { throw ErroRumo.valorInvalido } }
+            e.movimentosMeta.append(MovimentoMeta(tipo: tipo, valor: valor, dia: dia, nota: nota))
+        }
+    }
+
+    func excluirMovimentoMeta(_ id: UUID) {
+        aplicar("Movimento da meta excluído") { e in
+            guard e.movimentosMeta.contains(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
+            e.movimentosMeta.removeAll { $0.id == id }
+        }
+    }
+
+    // MARK: Gastos a revisar (Etapa 15)
+
+    func decidirAchado(_ id: String, _ decisao: DecisaoAchado?) {
+        aplicar(decisao == .ignorado ? "Achado ignorado" : decisao == .vouCortar ? "Marcado para cortar" : "Achado reaberto") { e in
+            e.decisoesGastos[id] = decisao
+        }
+    }
+
+    func salvarLimitesGastos(_ l: LimitesGastos) {
+        aplicar("Limites dos achados salvos") { e in
+            guard l.valorPequeno > 0, l.minimoPequenas >= 2, l.minimoAssinatura >= 2, (0...100).contains(l.variacaoAssinatura)
+            else { throw ErroRumo.valorInvalido }
+            e.limitesGastos = l
+        }
+    }
+
+    /// Recategoriza lançamentos e compras de uma vez (uma ação só para desfazer).
+    @discardableResult
+    func recategorizar(lancamentos: [UUID], compras: [UUID] = [], para categoria: UUID) -> Bool {
+        aplicar("Categoria alterada") { e in
+            guard e.categoria(categoria) != nil else { throw ErroRumo.naoEncontrado }
+            for id in lancamentos {
+                guard let i = e.lancamentos.firstIndex(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
+                e.lancamentos[i].categoriaID = categoria
+            }
+            for id in compras {
+                guard let i = e.compras.firstIndex(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
+                e.compras[i].categoriaID = categoria
+            }
         }
     }
 

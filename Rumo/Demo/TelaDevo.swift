@@ -41,11 +41,7 @@ struct TelaDevo: View {
                         }
                     }
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    TituloSecaoRumo(titulo: "Estratégias de quitação")
-                    Text("Comparar avalanche e bola de neve chega na Etapa 13.")
-                        .font(.footnote).foregroundStyle(RumoCor.secundario)
-                }
+                SecaoEstrategias()
             }
         }
         .sheet(item: $detalhe) { d in DetalheDivida(dividaID: d.id) }

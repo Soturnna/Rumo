@@ -21,7 +21,8 @@ enum ModoTesteUI {
     /// Estado fictício que cobre as telas: saldo negativo, cartão, orçamento e os três tipos de dívida.
     static func estado(hoje: DiaCivil = .hoje()) -> EstadoPessoal {
         var e = EstadoPessoal()
-        let conta = Conta(nome: "Conta exemplo", tipo: .corrente, saldoInicial: 5_000)
+        // Saldo inicial cobre o histórico dos meses anteriores: o saldo de hoje continua −R$ 10,00.
+        let conta = Conta(nome: "Conta exemplo", tipo: .corrente, saldoInicial: 5_000 + 3 * 2_990 + 5 * 1_500)
         e.contas = [conta]
         e.orcamentoMensal = 100_000
         let cat = e.categorias.first?.id
@@ -29,6 +30,20 @@ enum ModoTesteUI {
             Lancamento(direcao: .saida, valor: 6_000, dia: hoje, contaID: conta.id, forma: .debito,
                        categoriaID: cat, descricao: "Mercado exemplo"),
         ]
+        // Histórico para "Gastos a revisar": assinatura em 3 meses seguidos e 5 deliveries pequenos no mês passado.
+        let delivery = e.categorias.first { $0.nome == "Delivery" }?.id
+        for k in 1...3 {
+            e.lancamentos.append(Lancamento(direcao: .saida, valor: 2_990, dia: hoje.competencia.deslocar(-k).dia(10),
+                                            contaID: conta.id, forma: .debito, categoriaID: nil, descricao: "Streaming exemplo"))
+        }
+        for d in 1...5 {
+            e.lancamentos.append(Lancamento(direcao: .saida, valor: 1_500, dia: hoje.competencia.deslocar(-1).dia(d + 10),
+                                            contaID: conta.id, forma: .pix, categoriaID: delivery, descricao: "Pedido exemplo"))
+        }
+        // Meta da mudança com três meses completos de aportes (ritmo de R$ 400).
+        e.meta = MetaMudanca(caucao: 300_000, frete: 50_000, moveis: 100_000, reserva: 50_000,
+                             mesAlvo: hoje.competencia.deslocar(10), inicial: 0, criadaEm: hoje.competencia.deslocar(-4).dia(20))
+        e.movimentosMeta = (1...3).map { MovimentoMeta(tipo: .aporte, valor: 40_000, dia: hoje.competencia.deslocar(-$0).dia(5)) }
         let cartao = Cartao(apelido: "Cartão exemplo", diaFechamento: 3, diaVencimento: 10)
         e.cartoes = [cartao]
         e.compras = [

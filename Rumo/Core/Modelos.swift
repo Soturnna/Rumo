@@ -331,6 +331,12 @@ struct EstadoPessoal: Codable, Equatable {
     var orcamentoMensal: Int?
     var dividas: [Divida] = []
     var pagamentosDivida: [PagamentoDivida] = []
+    /// Etapa 14: meta da mudança e o que foi reservado para ela (alocação, não é gasto nem sai do caixa).
+    var meta: MetaMudanca?
+    var movimentosMeta: [MovimentoMeta] = []
+    /// Etapa 15: o que você decidiu sobre cada achado ("vou cortar", "ignorar") e os limites do detector.
+    var decisoesGastos: [String: DecisaoAchado] = [:]
+    var limitesGastos: LimitesGastos?
 
     init() {}
 
@@ -348,6 +354,10 @@ struct EstadoPessoal: Codable, Equatable {
         compras = try c.decodeIfPresent([CompraCartao].self, forKey: .compras) ?? []
         pagamentosFatura = try c.decodeIfPresent([PagamentoFatura].self, forKey: .pagamentosFatura) ?? []
         lotes = try c.decodeIfPresent([LoteImportacao].self, forKey: .lotes) ?? []
+        meta = try c.decodeIfPresent(MetaMudanca.self, forKey: .meta)
+        movimentosMeta = try c.decodeIfPresent([MovimentoMeta].self, forKey: .movimentosMeta) ?? []
+        decisoesGastos = try c.decodeIfPresent([String: DecisaoAchado].self, forKey: .decisoesGastos) ?? [:]
+        limitesGastos = try c.decodeIfPresent(LimitesGastos.self, forKey: .limitesGastos)
         orcamentoMensal = try c.decodeIfPresent(Int.self, forKey: .orcamentoMensal)
         dividas = try c.decodeIfPresent([Divida].self, forKey: .dividas) ?? []
         pagamentosDivida = try c.decodeIfPresent([PagamentoDivida].self, forKey: .pagamentosDivida) ?? []
@@ -357,4 +367,49 @@ struct EstadoPessoal: Codable, Equatable {
         case versao, ocultarSaldo, contas, categorias, lancamentos, previsoes, series, cartoes, compras,
              pagamentosFatura, lotes, orcamentoMensal, dividas, pagamentosDivida
     }
+}
+
+
+// MARK: - Meta da mudança (Etapa 14)
+
+struct MetaMudanca: Codable, Hashable {
+    /// Caução e primeiros aluguéis.
+    var caucao: Int = 0
+    var frete: Int = 0
+    var moveis: Int = 0
+    var reserva: Int = 0
+    /// Mês em que você quer se mudar.
+    var mesAlvo: Competencia?
+    /// Quanto já estava guardado quando a meta foi criada.
+    var inicial: Int = 0
+    var criadaEm: DiaCivil
+    /// Ritmo informado à mão (hipótese), usado só enquanto não há meses completos registrados.
+    var ritmoManual: Int?
+
+    var total: Int { caucao + frete + moveis + reserva }
+}
+
+struct MovimentoMeta: Codable, Hashable, Identifiable {
+    enum Tipo: String, Codable { case aporte, retirada }
+    var id: UUID = UUID()
+    var tipo: Tipo
+    var valor: Int
+    var dia: DiaCivil
+    var nota: String?
+    var assinado: Int { tipo == .aporte ? valor : -valor }
+}
+
+// MARK: - Gastos a revisar (Etapa 15)
+
+enum DecisaoAchado: String, Codable, Hashable { case vouCortar, ignorado }
+
+struct LimitesGastos: Codable, Hashable {
+    /// "Compra pequena": até este valor.
+    var valorPequeno: Int = 2_000
+    /// Quantas compras pequenas do mesmo grupo no mês para virar achado.
+    var minimoPequenas: Int = 5
+    /// Cobranças mensais seguidas para sugerir assinatura.
+    var minimoAssinatura: Int = 3
+    /// Variação máxima entre cobranças da assinatura (%).
+    var variacaoAssinatura: Int = 10
 }
