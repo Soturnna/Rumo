@@ -54,6 +54,7 @@ struct TelaAssistente: View {
         guard !t.isEmpty else { return }
         mensagens.append(Mensagem(conteudo: .minha(t)))
         texto = ""
+        focado = false
         switch InterpretadorLocal.responder(t, estado: store.estado, hoje: .hoje(), versao: store.versaoEstado) {
         case .texto(let r):
             mensagens.append(Mensagem(conteudo: .texto(r)))
@@ -238,25 +239,28 @@ struct CartaoProposta: View {
             TextField("Descrição", text: $proposta.descricao).multilineTextAlignment(.trailing)
         }
         let contas = e.contas.filter { !$0.arquivada }
-        Picker("Conta", selection: $proposta.contaID) {
-            Text(isPrevisao ? "Nenhuma" : "Escolha").tag(UUID?.none)
-            ForEach(contas) { Text($0.nome).tag(UUID?.some($0.id)) }
-        }
-        .font(.subheadline)
-        if !isPrevisao {
-            Picker("Forma", selection: $proposta.forma) {
-                Text("Escolha").tag(FormaPagamento?.none)
-                ForEach(FormaPagamento.allCases) { Text($0.nome).tag(FormaPagamento?.some($0)) }
+        linhaPicker("Conta") {
+            Picker("Conta", selection: $proposta.contaID) {
+                Text(isPrevisao ? "Nenhuma" : "Escolha").tag(UUID?.none)
+                ForEach(contas) { Text($0.nome).tag(UUID?.some($0.id)) }
             }
-            .font(.subheadline)
+        }
+        if !isPrevisao {
+            linhaPicker("Forma") {
+                Picker("Forma", selection: $proposta.forma) {
+                    Text("Escolha").tag(FormaPagamento?.none)
+                    ForEach(FormaPagamento.allCases) { Text($0.nome).tag(FormaPagamento?.some($0)) }
+                }
+            }
         }
         let cats = e.categorias.filter { !$0.arquivada && $0.tipo == (direcao == .entrada ? .entrada : .gasto) }
-        Picker(proposta.categoriaSugerida ? "Categoria (sugestão)" : "Categoria", selection: Binding(
-            get: { proposta.categoriaID }, set: { proposta.categoriaID = $0; proposta.categoriaSugerida = false })) {
-            Text(isPrevisao ? "Nenhuma" : "Escolha").tag(UUID?.none)
-            ForEach(cats) { Text($0.nome).tag(UUID?.some($0.id)) }
+        linhaPicker(proposta.categoriaSugerida ? "Categoria (sugestão)" : "Categoria") {
+            Picker("Categoria", selection: Binding(
+                get: { proposta.categoriaID }, set: { proposta.categoriaID = $0; proposta.categoriaSugerida = false })) {
+                Text(isPrevisao ? "Nenhuma" : "Escolha").tag(UUID?.none)
+                ForEach(cats) { Text($0.nome).tag(UUID?.some($0.id)) }
+            }
         }
-        .font(.subheadline)
     }
 
     @ViewBuilder
@@ -272,11 +276,21 @@ struct CartaoProposta: View {
                 }
             }
         }
-        Picker("Nova categoria", selection: $proposta.categoriaID) {
-            Text("Escolha").tag(UUID?.none)
-            ForEach(e.categorias.filter { !$0.arquivada && $0.tipo == .gasto }) { Text($0.nome).tag(UUID?.some($0.id)) }
+        linhaPicker("Nova categoria") {
+            Picker("Nova categoria", selection: $proposta.categoriaID) {
+                Text("Escolha").tag(UUID?.none)
+                ForEach(e.categorias.filter { !$0.arquivada && $0.tipo == .gasto }) { Text($0.nome).tag(UUID?.some($0.id)) }
+            }
         }
-        .font(.subheadline)
+    }
+
+    /// Fora de um Form o Picker mostra só o valor: o rótulo fica visível à esquerda.
+    private func linhaPicker<P: View>(_ rotulo: String, @ViewBuilder _ picker: () -> P) -> some View {
+        HStack {
+            Text(rotulo).font(.subheadline)
+            Spacer()
+            picker().labelsHidden().pickerStyle(.menu).font(.subheadline)
+        }
     }
 
     private var isPrevisao: Bool { if case .previsao = proposta.tipo { return true }; return false }
