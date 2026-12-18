@@ -495,7 +495,7 @@ struct TelaAjustes: View {
                 .font(.footnote).foregroundStyle(RumoCor.secundario)
 
             grupo("Assistente externo") {
-                linha("Gemini", "bloqueado nesta versão", icone: "lock")
+                linha("Gemini", "bloqueado nesta versão", icone: "lock", seta: false)
                 Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
                 Button { demoGemini = true } label: { linha("Testar resposta sintética", "sem chave, sem rede", icone: "testtube.2") }
                     .buttonStyle(.plain)
@@ -504,15 +504,15 @@ struct TelaAjustes: View {
                 .font(.footnote).foregroundStyle(RumoCor.secundario)
 
             grupo("Sobre") {
-                linha("Versão", versao.replacingOccurrences(of: "Versão ", with: ""), icone: "info.circle")
+                linha("Versão", versao.replacingOccurrences(of: "Versão ", with: ""), icone: "info.circle", seta: false)
                 Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                linha("Cofre", "local, cifrado (AES-GCM)", icone: "lock.shield")
+                linha("Cofre", "local, cifrado (AES-GCM)", icone: "lock.shield", seta: false)
                 Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                linha("Face ID", exigirFaceID ? "ligado" : "desligado", icone: "faceid")
+                linha("Face ID", exigirFaceID ? "ligado" : "desligado", icone: "faceid", seta: false)
                 Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                linha("Voz", "só no aparelho", icone: "mic")
+                linha("Voz", "só no aparelho", icone: "mic", seta: false)
                 Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                linha("Internet", "nenhuma chamada", icone: "network.slash")
+                linha("Internet", "nenhuma chamada", icone: "network.slash", seta: false)
             }
 
             #if DEBUG
@@ -564,13 +564,16 @@ struct TelaAjustes: View {
         }
     }
 
-    private func linha(_ rotulo: String, _ valor: String, icone: String) -> some View {
+    /// `seta: false` para linhas só informativas (não abrem nada).
+    private func linha(_ rotulo: String, _ valor: String, icone: String, seta: Bool = true) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icone).foregroundStyle(RumoCor.destaque).frame(width: 24).accessibilityHidden(true)
             Text(rotulo).foregroundStyle(RumoCor.texto)
             Spacer()
-            Text(valor).foregroundStyle(RumoCor.secundario).monospacedDigit()
-            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(RumoCor.apagado).accessibilityHidden(true)
+            Text(valor).foregroundStyle(RumoCor.secundario).monospacedDigit().multilineTextAlignment(.trailing)
+            if seta {
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(RumoCor.apagado).accessibilityHidden(true)
+            }
         }
         .frame(minHeight: 48)
         .contentShape(Rectangle())
