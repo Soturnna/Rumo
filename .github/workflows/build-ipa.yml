@@ -156,7 +156,7 @@ jobs:
     name: Testar telas (Maestro)
     needs: segredos
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     env:
       MAESTRO_VERSION: "2.13.0"
       MAESTRO_SHA256: "ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff"
@@ -235,7 +235,12 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: telas-${{ github.run_number }}-${{ github.run_attempt }}
-          path: telas
+          # Só prints, relatórios e o log do Maestro (o log do simulador tem centenas de MB).
+          path: |
+            telas/**/*.png
+            telas/**/*.xml
+            telas/**/maestro.log
+            telas/**/commands.json
           retention-days: 14
 
   # 3) Única etapa com permissão de escrita: cria a Release no SHA exato do commit.
