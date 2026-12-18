@@ -1,0 +1,57 @@
+# Ações com dados INVENTADOS: lançar um gasto, abrir dívida e pagamento, cópia de segurança, importar.
+appId: br.com.soturnna.rumo
+name: Rumo · ações principais
+---
+- launchApp:
+    clearState: true
+    arguments:
+      RumoTesteUI: "true"
+- extendedWaitUntil:
+    visible: "Saldo nas contas"
+    timeout: 20000
+
+# Novo gasto pelo Início: o saldo muda e o valor inteiro continua vermelho.
+- tapOn: "Gasto"
+- assertVisible: "Novo gasto"
+- tapOn:
+    id: "Valor"
+- inputText: "25,50"
+- takeScreenshot: 11-novo-gasto
+- tapOn: "Salvar"
+- extendedWaitUntil:
+    visible: "−R\\$ 35,50"
+    timeout: 10000
+- takeScreenshot: 12-inicio-depois-do-gasto
+
+# Projeção de 30 dias na Agenda.
+- scrollUntilVisible:
+    element: "Em 30 dias.*"
+    direction: DOWN
+- takeScreenshot: 13-projecao
+
+# Devo: detalhe da dívida com parcela calculada e a folha de pagamento.
+- tapOn: "Devo"
+- tapOn: "Pessoa exemplo.*"
+- assertVisible: ".*saldo ÷ restantes.*"
+- takeScreenshot: 14-devo-detalhe
+- tapOn: "Registrar pagamento"
+- assertVisible: "Valor pago"
+- takeScreenshot: 15-devo-pagar
+- tapOn: "Cancelar"
+- tapOn: "Fechar"
+
+# Ajustes: cópia de segurança (só abre as telas; nada é exportado no teste).
+- tapOn: "Início"
+- tapOn: "Ajustes"
+- scrollUntilVisible:
+    element: "Exportar cópia cifrada.*"
+    direction: DOWN
+- takeScreenshot: 16-ajustes-copia
+- tapOn: "Exportar cópia cifrada.*"
+- assertVisible: "Exportar cópia"
+- takeScreenshot: 17-exportar
+- tapOn: "Fechar"
+- tapOn: "Restaurar de uma cópia.*"
+- assertVisible: "Restaurar cópia"
+- takeScreenshot: 18-restaurar
+- tapOn: "Fechar"

@@ -159,12 +159,16 @@ struct BarraAbasRumo: View {
                     .font(.system(size: 18, weight: .semibold))
                     .frame(height: 22)
                 if !tamanhoTexto.isAccessibilitySize {
+                    // Mesmo peso nos dois estados (a largura não muda ao tocar) e folga
+                    // lateral dentro da pílula: "Lançamentos" cabe inteiro em qualquer iPhone.
                     Text(d.rawValue)
-                        .font(.system(size: 10, weight: ativo ? .semibold : .medium))
+                        .font(.system(size: 10, weight: .semibold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.6)
+                        .allowsTightening(true)
                 }
             }
+            .padding(.horizontal, 5)
             .foregroundStyle(ativo ? Color.white : RumoCor.texto)
             .frame(maxWidth: .infinity, minHeight: 52)
             .background {

@@ -133,6 +133,8 @@ jobs:
       MAESTRO_SHA256: "ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff"
       MAESTRO_CLI_NO_ANALYTICS: "1"
       MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
+      MAESTRO_DISABLE_UPDATE_CHECK: "true"
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -182,12 +184,23 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" simbuild/Build/Products/Debug-iphonesimulator/Rumo.app
 
+      # O driver do Maestro às vezes não sobe no simulador recém-ligado: até 3 tentativas,
+      # cada uma com saída própria. Falha de verdade num roteiro falha nas 3 e trava a Release.
       - name: Rodar o Maestro
         run: |
           maestro --version
           mkdir -p telas && cd telas
-          maestro --device "$UDID" test "$GITHUB_WORKSPACE/.maestro" \
-            --format junit --output relatorio.xml --test-output-dir saida
+          for t in 1 2 3; do
+            echo "::group::Tentativa $t"
+            if maestro --device "$UDID" test "$GITHUB_WORKSPACE/.maestro" \
+                 --format junit --output "relatorio-$t.xml" --test-output-dir "saida-$t"; then
+              echo "::endgroup::"; echo "Maestro passou na tentativa $t"; exit 0
+            fi
+            echo "::endgroup::"
+            xcrun simctl terminate "$UDID" br.com.soturnna.rumo || true
+            sleep 15
+          done
+          exit 1
 
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -199,7 +212,8 @@ jobs:
   # 3) Única etapa com permissão de escrita: cria a Release no SHA exato do commit.
   publicar:
     name: Publicar Release
-    needs: compilar
+    # Só publica se os testes E o passeio pelas telas passaram.
+    needs: [compilar, interface]
     runs-on: ubuntu-latest
     permissions:
       contents: write

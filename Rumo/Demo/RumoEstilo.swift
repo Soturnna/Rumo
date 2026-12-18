@@ -169,9 +169,11 @@ struct ValorGrande: View {
                 Text("R$ ").foregroundStyle(RumoCor.apagado)
                 + Text("••••").foregroundStyle(RumoCor.texto)
             } else {
-                Text(centavos < 0 ? "−R$ " : "R$ ").foregroundStyle(centavos < 0 ? RumoCor.erro : RumoCor.apagado)
-                + Text(p.inteiro).foregroundStyle(centavos < 0 ? RumoCor.erro : RumoCor.texto)
-                + Text(",\(p.centavos)").foregroundStyle(RumoCor.apagado)
+                // Negativo: o valor inteiro em vermelho (sinal, reais e centavos), sem tons misturados.
+                let negativo = centavos < 0
+                Text(negativo ? "−R$ " : "R$ ").foregroundStyle(negativo ? RumoCor.erro : RumoCor.apagado)
+                + Text(p.inteiro).foregroundStyle(negativo ? RumoCor.erro : RumoCor.texto)
+                + Text(",\(p.centavos)").foregroundStyle(negativo ? RumoCor.erro : RumoCor.apagado)
             }
         }
         .font(.system(size: tamanho * escala, weight: .light).monospacedDigit())
