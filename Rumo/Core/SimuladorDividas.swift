@@ -154,29 +154,25 @@ enum SimuladorDividas {
 
 /// Quais dívidas entram na simulação e por quê as outras ficam de fora.
 struct EntradaSimulacao: Hashable {
+    struct Fora: Hashable { var nome: String; var motivo: String }
     var elegiveis: [DividaSimulada]
     /// Credor e motivo (sem taxa, sem parcela...).
-    var foraDaConta: [(nome: String, motivo: String)]
+    var foraDaConta: [Fora]
     /// Parte do orçamento sugerido que é descontada em folha.
     var folha: Int
     var caixa: Int
-
-    static func == (a: EntradaSimulacao, b: EntradaSimulacao) -> Bool {
-        a.elegiveis == b.elegiveis && a.folha == b.folha && a.caixa == b.caixa && a.foraDaConta.map(\.nome) == b.foraDaConta.map(\.nome)
-    }
-    func hash(into h: inout Hasher) { h.combine(elegiveis); h.combine(folha); h.combine(caixa) }
 }
 
 extension EstadoPessoal {
     func entradaSimulacao(hoje: DiaCivil = .hoje()) -> EntradaSimulacao {
-        var eleg: [DividaSimulada] = [], fora: [(String, String)] = []
+        var eleg: [DividaSimulada] = [], fora: [EntradaSimulacao.Fora] = []
         var folha = 0, caixa = 0
         for d in dividasAtivas {
             let s = situacao(d, hoje: hoje)
             guard s.saldo > 0 else { continue }
             let taxa: Int? = d.tipo == .pessoa && d.taxa == nil ? 0 : d.taxa?.centesimos
-            guard let taxa else { fora.append((d.credor, "sem taxa de juros informada")); continue }
-            guard let minimo = s.parcelaEfetiva ?? d.parcela else { fora.append((d.credor, "sem valor de parcela")); continue }
+            guard let taxa else { fora.append(.init(nome: d.credor, motivo: "sem taxa de juros informada")); continue }
+            guard let minimo = s.parcelaEfetiva ?? d.parcela else { fora.append(.init(nome: d.credor, motivo: "sem valor de parcela")); continue }
             eleg.append(DividaSimulada(id: d.id, nome: d.credor, saldo: s.saldo, taxaCentesimos: taxa, minimo: minimo,
                                        emFolha: d.cobrancaEmFolha,
                                        podeAntecipar: d.cobrancaEmFolha ? d.permiteAntecipar == true : d.permiteAntecipar != false,
