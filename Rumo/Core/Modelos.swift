@@ -365,7 +365,8 @@ struct EstadoPessoal: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case versao, ocultarSaldo, contas, categorias, lancamentos, previsoes, series, cartoes, compras,
-             pagamentosFatura, lotes, orcamentoMensal, dividas, pagamentosDivida
+             pagamentosFatura, lotes, orcamentoMensal, dividas, pagamentosDivida,
+             meta, movimentosMeta, decisoesGastos, limitesGastos
     }
 }
 
