@@ -39,6 +39,8 @@ struct ExportarCopia: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FundoRumo())
             .navigationTitle("Exportar cópia")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { fechar() } } }
@@ -110,6 +112,8 @@ struct RestaurarCopia: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FundoRumo())
             .navigationTitle("Restaurar cópia")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { fechar() } } }
