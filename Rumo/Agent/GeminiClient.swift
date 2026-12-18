@@ -207,6 +207,10 @@ struct GeminiClient {
     }
 
     private func attempt(model: String, body: Data) async throws -> Data {
+        // Etapa 20: bloqueado por política de build. Nenhuma conexão é aberta.
+        guard PoliticaGemini.redeLiberada else {
+            throw GeminiError.network("Gemini bloqueado nesta versão.", retryable: false)
+        }
         guard let key = KeychainStore.read(.geminiApiKey) else { throw GeminiError.missingKey }
         guard Self.allModels.contains(model),
               let url = URL(string: "https://\(Self.host)/v1beta/models/\(model):generateContent") else {

@@ -337,6 +337,8 @@ struct EstadoPessoal: Codable, Equatable {
     /// Etapa 15: o que você decidiu sobre cada achado ("vou cortar", "ignorar") e os limites do detector.
     var decisoesGastos: [String: DecisaoAchado] = [:]
     var limitesGastos: LimitesGastos?
+    /// Etapa 18: registro do que tentou sair do iPhone (sem conteúdo nem chave).
+    var registrosEnvio: [RegistroEnvio] = []
 
     init() {}
 
@@ -358,6 +360,7 @@ struct EstadoPessoal: Codable, Equatable {
         movimentosMeta = try c.decodeIfPresent([MovimentoMeta].self, forKey: .movimentosMeta) ?? []
         decisoesGastos = try c.decodeIfPresent([String: DecisaoAchado].self, forKey: .decisoesGastos) ?? [:]
         limitesGastos = try c.decodeIfPresent(LimitesGastos.self, forKey: .limitesGastos)
+        registrosEnvio = try c.decodeIfPresent([RegistroEnvio].self, forKey: .registrosEnvio) ?? []
         orcamentoMensal = try c.decodeIfPresent(Int.self, forKey: .orcamentoMensal)
         dividas = try c.decodeIfPresent([Divida].self, forKey: .dividas) ?? []
         pagamentosDivida = try c.decodeIfPresent([PagamentoDivida].self, forKey: .pagamentosDivida) ?? []
@@ -366,7 +369,7 @@ struct EstadoPessoal: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case versao, ocultarSaldo, contas, categorias, lancamentos, previsoes, series, cartoes, compras,
              pagamentosFatura, lotes, orcamentoMensal, dividas, pagamentosDivida,
-             meta, movimentosMeta, decisoesGastos, limitesGastos
+             meta, movimentosMeta, decisoesGastos, limitesGastos, registrosEnvio
     }
 }
 

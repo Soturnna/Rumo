@@ -295,6 +295,9 @@ jobs:
 
             Instalação: iOSGods App+ (IPA próprio). Confira o hash no PowerShell antes de assinar.
 
+            Notas: atualize por cima (sem desinstalar) para manter o cofre. Rede: nenhuma chamada (Gemini bloqueado por política).
+            Voz: só no aparelho. Detalhes por etapa em PROGRESSO.md.
+
       - name: Baixar da Release e conferir de novo
         if: steps.atual.outputs.publicar == 'true'
         env:

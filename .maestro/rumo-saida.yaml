@@ -1,0 +1,52 @@
+# Etapas 18–21 com dados INVENTADOS: relatório (prévia), privacidade, Gemini sintético e Sobre.
+appId: br.com.soturnna.rumo
+name: Rumo · relatório e privacidade
+---
+- launchApp:
+    clearState: true
+    arguments:
+      RumoTesteUI: "true"
+- extendedWaitUntil:
+    visible: "Saldo nas contas"
+    timeout: 20000
+
+# 19 · Relatório: prévia com as sete seções. Não compartilha.
+- tapOn: "Relatório"
+- extendedWaitUntil:
+    visible: ".*RUMO-MD/1.*"
+    timeout: 10000
+- takeScreenshot: 31-relatorio
+- scrollUntilVisible:
+    element: "Revisei a prévia e quero compartilhar"
+    direction: DOWN
+- takeScreenshot: 32-relatorio-fim
+- tapOn: "Fechar"
+
+# 18 · Ajustes › Privacidade: prévia de teste sem vazamento.
+- tapOn: "Ajustes"
+- scrollUntilVisible:
+    element: "Prévia de teste do que sairia.*"
+    direction: DOWN
+- tapOn: "Prévia de teste do que sairia.*"
+- assertVisible: ".*Nenhum dado sensível de teste apareceu.*"
+- takeScreenshot: 33-privacidade
+- tapOn: "Fechar"
+- tapOn: "Registro de envios.*"
+- assertVisible: ".*Relatório \\(.md\\).*"
+- takeScreenshot: 34-registro
+- tapOn: "Fechar"
+
+# 20 · Gemini: demonstração sintética, sem rede.
+- scrollUntilVisible:
+    element: "Testar resposta sintética.*"
+    direction: DOWN
+- tapOn: "Testar resposta sintética.*"
+- assertVisible: ".*DEMONSTRAÇÃO.*"
+- takeScreenshot: 35-gemini-sintetico
+- tapOn: "Fechar"
+
+# 22 · Sobre.
+- scrollUntilVisible:
+    element: "Internet.*"
+    direction: DOWN
+- takeScreenshot: 36-sobre

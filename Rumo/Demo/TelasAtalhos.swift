@@ -393,74 +393,6 @@ struct TelaImportar: View {
 // MARK: - Relatório
 
 /// Relatório: sete seções, aviso de privacidade e Compartilhar inerte.
-struct TelaRelatorio: View {
-    let fechar: () -> Void
-    @State private var aviso: String?
-
-    var body: some View {
-        TelaRolavel {
-            CabecalhoFolha(titulo: "Relatório", fechar: fechar)
-            if Amostras.ativas {
-                HStack { SeloExemplo(); Text("Dezembro de 2026 · corte 13/12").font(.subheadline).foregroundStyle(RumoCor.secundario); Spacer() }
-            } else {
-                Text("Sem dados para relatar ainda. Estas são as seções que o relatório vai ter.")
-                    .font(.subheadline).foregroundStyle(RumoCor.secundario)
-            }
-
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(Amostras.secoesRelatorio.enumerated()), id: \.offset) { i, secao in
-                    HStack(spacing: 12) {
-                        Text("\(i + 1)")
-                            .font(.footnote.weight(.bold).monospacedDigit())
-                            .foregroundStyle(RumoCor.destaque)
-                            .frame(width: 28, height: 28)
-                            .background(Circle().fill(RumoCor.destaqueClaro))
-                            .accessibilityHidden(true)
-                        Text(secao).foregroundStyle(RumoCor.texto)
-                        Spacer()
-                        if Amostras.ativas {
-                            Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(RumoCor.destaque)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(minHeight: 48)
-                    .accessibilityElement(children: .combine)
-                    if i < Amostras.secoesRelatorio.count - 1 {
-                        Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .vidroClaro(26)
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "lock.shield").foregroundStyle(RumoCor.destaque).accessibilityHidden(true)
-                    Text("Privacidade").font(.headline).foregroundStyle(RumoCor.texto)
-                }
-                Text("Nomes de pessoas, lojas e credores viram códigos (P01, C01, D01). Notas, prints e números de conta não entram. Depois de compartilhado, o arquivo sai do controle do app.")
-                    .font(.subheadline).foregroundStyle(RumoCor.texto)
-            }
-            .cartaoRumo(24)
-
-            if Amostras.ativas {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Prévia").font(.footnote).foregroundStyle(RumoCor.secundario)
-                Text("# RUMO-MD/1 • 2026-12\n## Resumo do mês\nEntradas R$ 1.800,00 | Saídas R$ 130,00 …")
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(RumoCor.texto)
-            }
-            .cartaoRumo(24)
-            }
-
-            BotaoPilula(titulo: "Compartilhar", icone: "square.and.arrow.up", estilo: .escuro) {
-                aviso = "Demonstração: nada foi compartilhado. O relatório chega na Etapa 19."
-            }
-            .desligado(!Amostras.ativas)
-        }
-        .overlay(alignment: .top) { AvisoDemo(texto: $aviso) }
-    }
-}
 
 // MARK: - Ajustes
 
@@ -479,6 +411,9 @@ struct TelaAjustes: View {
     @State private var orcamento = false
     @State private var exportar = false
     @State private var restaurar = false
+    @State private var previaPrivacidade = false
+    @State private var registros = false
+    @State private var demoGemini = false
 
     private var e: EstadoPessoal { store.estado }
 
@@ -549,10 +484,36 @@ struct TelaAjustes: View {
             Text("Os dados ficam só neste iPhone, fora do backup do iCloud. Se o iPhone for perdido ou a assinatura do app mudar, só uma cópia exportada devolve seus dados. Guarde o arquivo e a senha em lugares diferentes.")
                 .font(.footnote).foregroundStyle(RumoCor.secundario)
 
-            grupo("Assistente") {
-                linha("Chave do Gemini", "desligado por enquanto", icone: "key")
+            grupo("Privacidade") {
+                Button { previaPrivacidade = true } label: { linha("Prévia de teste do que sairia", "", icone: "eye") }
+                    .buttonStyle(.plain)
+                Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
+                Button { registros = true } label: { linha("Registro de envios", "\(e.registrosEnvio.count)", icone: "list.bullet.rectangle") }
+                    .buttonStyle(.plain)
             }
-            .desligado()
+            Text("Relatório e assistente usam a mesma regra: só números, datas, categorias padrão e códigos. Descrições, notas e nomes nunca saem.")
+                .font(.footnote).foregroundStyle(RumoCor.secundario)
+
+            grupo("Assistente externo") {
+                linha("Gemini", "bloqueado nesta versão", icone: "lock")
+                Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
+                Button { demoGemini = true } label: { linha("Testar resposta sintética", "sem chave, sem rede", icone: "testtube.2") }
+                    .buttonStyle(.plain)
+            }
+            Text(PoliticaGemini.motivo)
+                .font(.footnote).foregroundStyle(RumoCor.secundario)
+
+            grupo("Sobre") {
+                linha("Versão", versao.replacingOccurrences(of: "Versão ", with: ""), icone: "info.circle")
+                Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
+                linha("Cofre", "local, cifrado (AES-GCM)", icone: "lock.shield")
+                Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
+                linha("Face ID", exigirFaceID ? "ligado" : "desligado", icone: "faceid")
+                Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
+                linha("Voz", "só no aparelho", icone: "mic")
+                Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
+                linha("Internet", "nenhuma chamada", icone: "network.slash")
+            }
 
             #if DEBUG
             grupo("Protótipo") {
@@ -576,6 +537,9 @@ struct TelaAjustes: View {
         .sheet(isPresented: $novoCartao) { EditorCartao() }
         .sheet(isPresented: $categorias) { ListaCategorias() }
         .sheet(isPresented: $orcamento) { EditorOrcamento(atual: e.orcamentoMensal) }
+        .sheet(isPresented: $previaPrivacidade) { PreviaPrivacidade() }
+        .sheet(isPresented: $registros) { ListaRegistrosEnvio() }
+        .sheet(isPresented: $demoGemini) { DemonstracaoGemini() }
         .sheet(isPresented: $exportar) { ExportarCopia() }
         .sheet(isPresented: $restaurar) { RestaurarCopia() }
         .sheet(isPresented: $mostrarGaleria) {

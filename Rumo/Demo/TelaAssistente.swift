@@ -17,6 +17,11 @@ struct TelaAssistente: View {
     @State private var propostas: [UUID: PropostaAssistente] = [:]
     @State private var resolvidas = Set<UUID>()
     @FocusState private var focado: Bool
+    /// Etapa 21: voz só no aparelho; o texto ditado vai para a caixa, para revisar antes de enviar.
+    @StateObject private var voz = SpeechInput()
+    @State private var falador = Falador()
+    @Environment(\.scenePhase) private var fase
+    @EnvironmentObject private var lock: AppLock
 
     var body: some View {
         ScrollViewReader { rolar in
@@ -45,6 +50,30 @@ struct TelaAssistente: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { barraDigitar }
+        // Ao ir para o fundo ou bloquear: para de ouvir e de falar na hora.
+        .onChange(of: fase) { _, f in if f != .active { pararVoz() } }
+        .onChange(of: lock.isLocked) { _, bloqueado in if bloqueado { pararVoz() } }
+        .onDisappear { pararVoz() }
+        .alert("Voz", isPresented: Binding(get: { voz.erro != nil }, set: { if !$0 { voz.erro = nil } })) {
+            Button("OK", role: .cancel) { voz.erro = nil }
+        } message: { Text(voz.erro ?? "") }
+    }
+
+    private func pararVoz() {
+        if voz.ouvindo { voz.parar() }
+        falador.calar()
+    }
+
+    private func microfone() {
+        if voz.ouvindo { voz.parar(); return }
+        focado = false
+        Task {
+            await voz.comecar { frase in
+                guard !frase.isEmpty else { return }
+                texto = frase          // revisar e tocar em Enviar
+                focado = true
+            }
+        }
     }
 
     // MARK: Conversa
@@ -68,7 +97,13 @@ struct TelaAssistente: View {
     private func linha(_ m: Mensagem) -> some View {
         switch m.conteudo {
         case .minha(let t): Balao(texto: t, minha: true)
-        case .texto(let t): Balao(texto: t, minha: false)
+        case .texto(let t):
+            Balao(texto: t, minha: false)
+                .contextMenu {
+                    Button("Ler em voz alta", systemImage: "speaker.wave.2") {
+                        falador.dizer(t, voz: VozAssistente.escolhida, velocidade: VozAssistente.velocidade)
+                    }
+                }
         case .proposta(let id):
             if let p = propostas[id] {
                 CartaoProposta(proposta: Binding(get: { propostas[id] ?? p }, set: { propostas[id] = $0 }),
@@ -123,7 +158,17 @@ struct TelaAssistente: View {
 
     private var barraDigitar: some View {
         HStack(spacing: 10) {
-            TextField("Pergunte ou peça um lançamento", text: $texto, axis: .vertical)
+            Button(action: microfone) {
+                Image(systemName: voz.ouvindo ? "stop.fill" : "mic.fill")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(voz.ouvindo ? .white : RumoCor.texto)
+                    .frame(width: 52, height: 52)
+                    .background(Circle().fill(voz.ouvindo ? RumoCor.erro : Color.white.opacity(0.7)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(voz.ouvindo ? "Parar de ouvir" : "Ditar")
+            TextField(voz.ouvindo ? (voz.textoParcial.isEmpty ? "Ouvindo…" : voz.textoParcial) : "Pergunte ou peça um lançamento",
+                      text: $texto, axis: .vertical)
                 .lineLimit(1...4)
                 .focused($focado)
                 .submitLabel(.send)

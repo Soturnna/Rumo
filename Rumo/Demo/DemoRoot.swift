@@ -6,6 +6,11 @@ struct RumoApp: App {
     @StateObject private var store = RumoStore.principal()
     @StateObject private var lock = AppLock()
 
+    init() {
+        // Relatório que ficou para trás (app fechado no meio do compartilhamento) é apagado ao abrir.
+        CompartilhadorIOS.limpar()
+    }
+
     var body: some Scene {
         WindowGroup {
             RaizRumo()

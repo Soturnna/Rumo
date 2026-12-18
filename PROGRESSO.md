@@ -24,6 +24,11 @@ Repositório público desde 13/12/2026 (minutos do Actions). Origem: snapshot de
 | 15 · Gastos a revisar | Em validação (lote 13–17) | idem | idem | idem |
 | 16 · O que antecipa a mudança | Em validação (lote 13–17) | idem | idem | idem |
 | 17 · Assistente local por texto | Em validação (lote 13–17) | idem | idem | idem |
+| 18 · Privacidade comum e auditoria | Em validação (lote 18–22) | Testes `Etapas18a22Tests` + Maestro | Teste no iPhone | Marcos testar no iPhone |
+| 19 · Relatório Markdown | Em validação (lote 18–22) | idem | Compartilhar e abrir nos agentes (manual) | idem |
+| 20 · Gemini condicional | Em validação (lote 18–22) | Só transporte falso (Gemini remoto NÃO validado; bloqueado por política) | Teste sintético em Ajustes | idem |
+| 21 · Voz com revisão | Em validação (lote 18–22) | Sem teste automático de microfone | Ditar em modo avião, negar permissão | idem |
+| 22 · Validação de ponta a ponta | Em validação (lote 18–22) | `FluxoCompletoTests` + migração | Atualizar pelo App+ sem desinstalar | idem |
 
 ## Decisões
 
@@ -35,3 +40,4 @@ Repositório público desde 13/12/2026 (minutos do Actions). Origem: snapshot de
 - Auditoria de 17/12 (GPT, validada pelo Claude): projeção de 30 dias com faturas e parcelas; estorno único de pagamento de dívida; parcela calculada vale no pagamento; "Atualizar saldo" não devolve parcelas pagas; cartão arquivado não muda histórico; FITID na importação; sinais ambíguos não invertem sozinhos; linhas rejeitadas visíveis; capa e bloqueio numa janela por cima das folhas; cópia de segurança cifrada; só o último commit da main vira Release.
 - Dois agentes no repositório: só o Claude faz commit na `main`; o GPT audita e propõe por branch/PR.
 - Etapas 13–17 num lote (pedido do Marcos em 17/12). Esquema do cofre continua na versão 1: os campos novos (meta, movimentos, decisões e limites dos achados) são opcionais e um cofre antigo abre igual.
+- Etapas 18–22 num lote (pedido do Marcos em 18/12). Gemini externo bloqueado por política de build (`PoliticaGemini.redeLiberada = false`); voz só no aparelho, sem gravação.

@@ -2,9 +2,9 @@ import AVFoundation
 import Foundation
 import Speech
 
-/// Ouve a voz em português. Por padrão o áudio não sai do iPhone; em Ajustes
-/// dá para usar o reconhecimento da Apple pela internet, que erra menos.
-/// Envia sozinho quando a pessoa para de falar (o texto fica 1,5 s sem mudar).
+/// Etapa 21 · Ouve a voz em português SÓ no aparelho (o áudio nunca sai do iPhone e nada é gravado).
+/// Sem reconhecimento local, avisa e o teclado continua funcionando.
+/// Para sozinho quando a pessoa para de falar e entrega o texto para revisão (não envia sozinho).
 @MainActor
 final class SpeechInput: ObservableObject {
     @Published private(set) var ouvindo = false
@@ -31,9 +31,8 @@ final class SpeechInput: ObservableObject {
             erro = "O reconhecimento de voz não está disponível agora. Use o botão Escrever."
             return
         }
-        let peloServidor = UserDefaults.standard.bool(forKey: SettingsKey.voiceServer)
-        guard peloServidor || reconhecedor.supportsOnDeviceRecognition else {
-            erro = "Este iPhone não reconhece voz sem internet. Ligue \u{201C}Reconhecimento mais preciso\u{201D} em Ajustes › Assistente."
+        guard reconhecedor.supportsOnDeviceRecognition else {
+            erro = "Este iPhone não reconhece voz no próprio aparelho. Use o teclado (o áudio nunca é enviado)."
             return
         }
 
@@ -48,7 +47,7 @@ final class SpeechInput: ObservableObject {
 
         let pedido = SFSpeechAudioBufferRecognitionRequest()
         pedido.shouldReportPartialResults = true
-        pedido.requiresOnDeviceRecognition = !peloServidor
+        pedido.requiresOnDeviceRecognition = true
         pedido.addsPunctuation = false
         pedido.taskHint = .dictation
         // Palavras que o reconhecedor deve preferir: nomes, lojas e comandos.

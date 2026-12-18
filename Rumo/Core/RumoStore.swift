@@ -421,6 +421,19 @@ final class RumoStore: ObservableObject {
         return .feito(descricao)
     }
 
+    // MARK: Registro de envios (Etapa 18)
+
+    /// Grava o registro ANTES de qualquer saída. Falhou? A saída não acontece (retorna false).
+    /// Não entra no Desfazer (é histórico de privacidade).
+    @discardableResult
+    func registrarEnvio(_ canal: RegistroEnvio.Canal, escopo: String, _ resultado: RegistroEnvio.Resultado) -> Bool {
+        let escopoLimpo = String(escopo.filter { $0.isNumber || $0 == "-" }.prefix(10))
+        return aplicar("Registro de envio", desfazivel: false) { e in
+            e.registrosEnvio.append(RegistroEnvio(quando: Date(), canal: canal, escopo: escopoLimpo, resultado: resultado))
+            if e.registrosEnvio.count > 200 { e.registrosEnvio.removeFirst(e.registrosEnvio.count - 200) }
+        }
+    }
+
     // MARK: Meta da mudança (Etapa 14)
 
     func salvarMeta(_ meta: MetaMudanca) {

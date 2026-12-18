@@ -43,7 +43,7 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         NSFaceIDUsageDescription: O Rumo usa o Face ID para proteger as suas finanças.
         NSMicrophoneUsageDescription: O microfone é usado só enquanto você fala com a assistente.
-        NSSpeechRecognitionUsageDescription: Sua fala vira texto para a assistente entender o pedido (no próprio iPhone, ou pela Apple se você ligar o reconhecimento mais preciso).
+        NSSpeechRecognitionUsageDescription: Sua fala vira texto no próprio iPhone para você revisar antes de enviar ao assistente. O áudio não sai do aparelho.
         # Faturas OFX/CSV abrem no app pelo "Abrir com…" do iPhone.
         CFBundleDocumentTypes:
           - CFBundleTypeName: Fatura do cartão
