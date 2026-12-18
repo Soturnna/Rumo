@@ -167,6 +167,13 @@ struct TelaImportar: View {
             try? FileManager.default.removeItem(at: url)
         }
         do {
+            // Confere o tamanho ANTES de carregar o arquivo na memória.
+            let tamanho = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard tamanho <= LeitorFatura.limiteBytes else {
+                arquivo = nil
+                self.erro = "Arquivo grande demais para uma fatura (mais de 5 MB). Exporte só o mês da fatura."
+                return
+            }
             let dados = try Data(contentsOf: url)
             let lido = try LeitorFatura.ler(dados, nomeArquivo: url.lastPathComponent)
             arquivo = lido
@@ -240,6 +247,27 @@ struct TelaImportar: View {
                 .font(.subheadline).foregroundStyle(RumoCor.alerta)
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 18).fill(RumoCor.alertaFundo))
+        }
+
+        if let arquivo, arquivo.linhasRejeitadas > 0 {
+            Label("\(arquivo.linhasRejeitadas) \(arquivo.linhasRejeitadas == 1 ? "linha" : "linhas") do arquivo sem data ou valor legível ficaram de fora. Confira no app do banco.",
+                  systemImage: "exclamationmark.circle")
+                .font(.footnote).foregroundStyle(RumoCor.alerta)
+        }
+        if let arquivo, arquivo.sinaisAmbiguos || arquivo.sinaisInvertidos {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(arquivo.sinaisAmbiguos && !arquivo.sinaisInvertidos
+                     ? "O arquivo mistura valores positivos e negativos. Confira: compras devem aparecer como gasto, estornos como crédito."
+                     : "Este banco manda as compras com sinal negativo; o app inverteu para compras ficarem como gasto.")
+                    .font(.footnote).foregroundStyle(RumoCor.texto)
+                Button("Inverter os sinais") {
+                    self.arquivo = arquivo.comSinaisTrocados()
+                    remontar(ciclo: previa.cicloPorItem ? nil : previa.ciclo)
+                }
+                .font(.footnote.weight(.semibold)).foregroundStyle(RumoCor.destaque).frame(minHeight: 44)
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 18).fill(RumoCor.alertaFundo))
         }
 
         VStack(alignment: .leading, spacing: 8) {
@@ -449,6 +477,8 @@ struct TelaAjustes: View {
     @State private var novoCartao = false
     @State private var categorias = false
     @State private var orcamento = false
+    @State private var exportar = false
+    @State private var restaurar = false
 
     private var e: EstadoPessoal { store.estado }
 
@@ -509,6 +539,16 @@ struct TelaAjustes: View {
                 }
                 .buttonStyle(.plain)
             }
+            grupo("Cópia de segurança") {
+                Button { exportar = true } label: { linha("Exportar cópia cifrada", "", icone: "lock.doc") }
+                    .buttonStyle(.plain)
+                Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
+                Button { restaurar = true } label: { linha("Restaurar de uma cópia", "", icone: "arrow.counterclockwise") }
+                    .buttonStyle(.plain)
+            }
+            Text("Os dados ficam só neste iPhone, fora do backup do iCloud. Se o iPhone for perdido ou a assinatura do app mudar, só uma cópia exportada devolve seus dados. Guarde o arquivo e a senha em lugares diferentes.")
+                .font(.footnote).foregroundStyle(RumoCor.secundario)
+
             grupo("Assistente") {
                 linha("Chave do Gemini", "desligado por enquanto", icone: "key")
             }
@@ -536,6 +576,8 @@ struct TelaAjustes: View {
         .sheet(isPresented: $novoCartao) { EditorCartao() }
         .sheet(isPresented: $categorias) { ListaCategorias() }
         .sheet(isPresented: $orcamento) { EditorOrcamento(atual: e.orcamentoMensal) }
+        .sheet(isPresented: $exportar) { ExportarCopia() }
+        .sheet(isPresented: $restaurar) { RestaurarCopia() }
         .sheet(isPresented: $mostrarGaleria) {
             ZStack {
                 FundoRumo()

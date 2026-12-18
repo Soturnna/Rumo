@@ -123,7 +123,8 @@ struct TelaInicio: View {
         let faturas = e.faturasEmAberto(hoje: hoje)
         // Vencimentos de dívidas pagas por você nos próximos 30 dias (folha não entra: já vem descontada).
         let dividas = e.dividasAtivas.compactMap { d -> VencimentoDivida? in
-            guard !d.cobrancaEmFolha, let p = d.parcela, let v = e.situacao(d, hoje: hoje).proximoVencimento,
+            let s = e.situacao(d, hoje: hoje)
+            guard !d.cobrancaEmFolha, let p = s.parcelaEfetiva, let v = s.proximoVencimento,
                   v <= hoje.somandoDias(30) else { return nil }
             return VencimentoDivida(divida: d, vence: v, parcela: p)
         }
@@ -177,12 +178,38 @@ struct TelaInicio: View {
                 }
                 .padding(.horizontal, 16)
                 .vidroClaro(26)
-                if !oculto {
-                    Text("Saldo previsto em 30 dias: \(Dinheiro.texto(e.caixaProjetado(ate: hoje.somandoDias(30))))")
-                        .font(.footnote).foregroundStyle(RumoCor.secundario)
-                }
+                if !oculto { ResumoProjecao(projecao: e.projecao(hoje: hoje), hoje: hoje) }
             }
         }
+    }
+}
+
+/// "Em 30 dias, depois de faturas, parcelas e agenda": final, menor saldo e quando fica negativo.
+struct ResumoProjecao: View {
+    let projecao: ProjecaoCaixa
+    let hoje: DiaCivil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Em 30 dias, depois de faturas, parcelas e agenda: \(Dinheiro.texto(projecao.saldoFinal))")
+                .foregroundStyle(RumoCor.texto)
+            if projecao.menorSaldo < projecao.saldoFinal {
+                Text("Menor saldo no caminho: \(Dinheiro.texto(projecao.menorSaldo)) em \(projecao.diaMenor.curto)")
+                    .foregroundStyle(RumoCor.secundario)
+            }
+            if let n = projecao.diaNegativo {
+                Text(n == hoje ? "O caixa já está negativo hoje." : "O caixa fica negativo em \(n.curto).")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(RumoCor.erro)
+            }
+            if projecao.semValor > 0 {
+                Text(projecao.semValor == 1 ? "1 dívida vence no período sem valor de parcela (ficou fora da conta)."
+                     : "\(projecao.semValor) dívidas vencem no período sem valor de parcela (ficaram fora da conta).")
+                    .foregroundStyle(RumoCor.secundario)
+            }
+        }
+        .font(.footnote)
+        .accessibilityElement(children: .combine)
     }
 }
 

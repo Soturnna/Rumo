@@ -252,7 +252,8 @@ struct TelaLancamentos: View {
     private func detalheCompra(_ c: CompraCartao) -> String {
         let cartao = e.cartao(c.cartaoID)?.apelido ?? "Cartão"
         if c.tipo == .estorno { return "Estorno · \(cartao)" }
-        let parc = c.parcelas > 1 ? "\(c.parcelas)x de \(Dinheiro.texto(c.valoresParcelas.first ?? 0))" : "à vista"
+        let parc = c.parcelas > 1
+            ? "\(c.parcelas)x de \(e.ocultarSaldo ? "R$ ••••" : Dinheiro.texto(c.valoresParcelas.first ?? 0))" : "à vista"
         return "\(cartao) · \(parc) · fatura de \(c.cicloInicial.curto)"
     }
 }

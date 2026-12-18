@@ -18,6 +18,8 @@ struct ItemPrevia: Identifiable, Hashable {
     var valor: Int
     var parcela: Int?
     var totalParcelas: Int?
+    /// FITID do OFX (quando houver): fica gravado na compra para reconhecer a mesma linha depois.
+    var idBanco: String? = nil
     var situacao: Situacao
     /// Fatura (ciclo) em que o item entra.
     var ciclo: Competencia
@@ -71,38 +73,47 @@ enum Importador {
         let porItem = arquivo.formato == .prints
         let existentesCompras = estado.compras.filter { $0.cartaoID == cartao.id }
 
-        // Quantas vezes cada chave exata já existe no cartão.
-        var existentes: [String: Int] = [:]
-        for compra in existentesCompras {
-            let valor = compra.tipo == .estorno ? -compra.valorTotal : compra.valorTotal
-            existentes[chave(dia: compra.dia, valor: valor, descricao: compra.descricao, parcela: compra.parcelaInformada), default: 0] += 1
-        }
-        var usadasParecidas = Set<UUID>()
+        // Cada compra já cadastrada só pode "explicar" uma linha do arquivo (exata, por ID ou parecida).
+        var usadas = Set<UUID>()
         var projetadasPorCiclo: [Competencia: [String: Int]] = [:]
+        func valorAssinado(_ e: CompraCartao) -> Int { e.tipo == .estorno ? -e.valorTotal : e.valorTotal }
 
         let itens = arquivo.compras.map { c -> ItemPrevia in
             let dia = DiaCivil(c.data)
             let cicloItem = porItem ? Ciclo.de(dia, cartao: cartao) : ciclo
             var item = ItemPrevia(dia: dia, descricao: c.descricao, valor: c.valorCentavos, parcela: c.parcela,
-                                  totalParcelas: c.totalParcelas, situacao: .nova, ciclo: cicloItem)
+                                  totalParcelas: c.totalParcelas, idBanco: c.idBanco, situacao: .nova, ciclo: cicloItem)
             if repetido {
                 item.situacao = .arquivoRepetido
                 return item
             }
+            // Mesmo ID do banco: é a mesma linha, com certeza.
+            if let id = c.idBanco, let mesma = existentesCompras.first(where: { !usadas.contains($0.id) && $0.idBanco == id }) {
+                usadas.insert(mesma.id)
+                item.situacao = .possivelDuplicata("Mesma linha do banco já importada")
+                return item
+            }
+            // IDs diferentes do mesmo banco = compras diferentes, mesmo com data, valor e nome iguais.
+            func compativel(_ e: CompraCartao) -> Bool {
+                !usadas.contains(e.id) && !(c.idBanco != nil && e.idBanco != nil && c.idBanco != e.idBanco)
+            }
             let k = chave(dia: dia, valor: c.valorCentavos, descricao: c.descricao, parcela: c.parcela)
-            if let n = existentes[k], n > 0 {
-                existentes[k] = n - 1
+            if let igual = existentesCompras.first(where: {
+                compativel($0) && chave(dia: $0.dia, valor: valorAssinado($0), descricao: $0.descricao,
+                                         parcela: $0.parcelaInformada) == k
+            }) {
+                usadas.insert(igual.id)
                 item.situacao = .possivelDuplicata("Já existe uma compra igual neste cartão")
                 return item
             }
             // Outra fonte (OFX × print) pode trazer a descrição cortada e a data com 1 dia de diferença.
             if let parecida = existentesCompras.first(where: { e in
-                !usadasParecidas.contains(e.id)
-                    && (e.tipo == .estorno ? -e.valorTotal : e.valorTotal) == c.valorCentavos
+                compativel(e)
+                    && valorAssinado(e) == c.valorCentavos
                     && abs(e.dia.dias(ate: dia)) <= 1
                     && descricoesCompativeis(e.descricao, c.descricao)
             }) {
-                usadasParecidas.insert(parecida.id)
+                usadas.insert(parecida.id)
                 item.situacao = .possivelDuplicata("Parece com \"\(parecida.descricao)\" de \(parecida.dia.curto)")
                 return item
             }
@@ -159,7 +170,7 @@ enum Importador {
             e.compras.append(CompraCartao(cartaoID: previa.cartaoID, tipo: item.ehEstorno ? .estorno : .compra,
                                           dia: item.dia, descricao: descricao, valorTotal: abs(item.valor), parcelas: 1,
                                           cicloInicial: item.ciclo, categoriaID: nil, origem: .importacao,
-                                          loteID: lote.id, parcelaInformada: item.parcela))
+                                          loteID: lote.id, parcelaInformada: item.parcela, idBanco: item.idBanco))
         }
         e.lotes.append(lote)
     }

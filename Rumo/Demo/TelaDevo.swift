@@ -67,7 +67,8 @@ struct TelaDevo: View {
                 indicador("Sai por mês", e.ocultarSaldo ? "R$ ••••" : Dinheiro.texto(folha + caixa),
                           e.dividasSemParcela > 0
                             ? "falta o valor da parcela em \(e.dividasSemParcela) dívida\(e.dividasSemParcela > 1 ? "s" : "")"
-                            : (folha > 0 ? "\(Dinheiro.texto(folha)) já vêm descontados do salário" : "pago por você"))
+                            : (folha > 0 ? (e.ocultarSaldo ? "parte já vem descontada do salário"
+                                                           : "\(Dinheiro.texto(folha)) já vêm descontados do salário") : "pago por você"))
                 indicador("Quitação", quitacao.data.map { $0.competencia.curto } ?? "—",
                           quitacao.completa ? "pelos contratos" : "falta prazo em alguma dívida")
             }
@@ -117,7 +118,7 @@ struct LinhaDivida: View {
         if situacao.quitada { return "Quitada" }
         var partes: [String] = []
         if let p = situacao.parcelaEfetiva {
-            partes.append("\(Dinheiro.texto(p))/mês")
+            partes.append(oculto ? "R$ ••••/mês" : "\(Dinheiro.texto(p))/mês")
         } else if situacao.parcelasRestantes != nil {
             partes.append("parcela não informada")
         }
@@ -158,7 +159,7 @@ struct DetalheDivida: View {
                         .cartaoRumo()
 
                         VStack(spacing: 0) {
-                            linha("Parcela", s.parcelaEfetiva.map { Dinheiro.texto($0) + (s.parcelaCalculada ? " (saldo ÷ restantes)" : "") }
+                            linha("Parcela", s.parcelaEfetiva.map { (e.ocultarSaldo ? "R$ ••••" : Dinheiro.texto($0)) + (s.parcelaCalculada ? " (saldo ÷ restantes)" : "") }
                                   ?? (s.parcelasRestantes != nil ? "não informada — toque em Editar" : "sem parcela fixa"))
                             Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
                             linha("Parcelas restantes", s.parcelasRestantes.map { String($0) } ?? "sem prazo")
@@ -172,7 +173,7 @@ struct DetalheDivida: View {
                             linha("Cobrança", d.cobrancaEmFolha ? "Desconto em folha" : "Pagamento por você")
                             if let o = d.valorOriginal {
                                 Divider().overlay(RumoCor.bordaOpaca.opacity(0.6))
-                                linha("Valor original", Dinheiro.texto(o))
+                                linha("Valor original", e.ocultarSaldo ? "R$ ••••" : Dinheiro.texto(o))
                             }
                         }
                         .padding(.horizontal, 16)
@@ -191,7 +192,7 @@ struct DetalheDivida: View {
                                 ForEach(s.pagamentos) { p in
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text("\(p.dia.description) · \(Dinheiro.texto(p.valor))")
+                                            Text("\(p.dia.description) · \(e.ocultarSaldo ? "R$ ••••" : Dinheiro.texto(p.valor))")
                                                 .font(.subheadline.weight(.medium).monospacedDigit())
                                                 .foregroundStyle(RumoCor.texto)
                                                 .strikethrough(p.estornado)
@@ -229,7 +230,7 @@ struct DetalheDivida: View {
                 }
             }
             .tint(RumoCor.destaque)
-            .sheet(isPresented: $pagar) { RegistrarPagamentoDivida(divida: d, saldoAtual: s.saldo) }
+            .sheet(isPresented: $pagar) { RegistrarPagamentoDivida(divida: d, saldoAtual: s.saldo, parcelaEfetiva: s.parcelaEfetiva) }
             .sheet(isPresented: $editar) { EditorDivida(divida: d) }
             .sheet(isPresented: $atualizarSaldo) { AtualizarSaldoDivida(divida: d) }
             .confirmationDialog("Estornar este pagamento?", isPresented: Binding(get: { estornar != nil },
@@ -273,6 +274,8 @@ struct DetalheDivida: View {
 struct RegistrarPagamentoDivida: View {
     let divida: Divida
     let saldoAtual: Int
+    /// Parcela que o app usa (digitada ou saldo ÷ restantes, sem juros): decide se o pagamento foi uma parcela inteira.
+    let parcelaEfetiva: Int?
     @EnvironmentObject private var store: RumoStore
     @Environment(\.dismiss) private var fechar
 
@@ -285,17 +288,19 @@ struct RegistrarPagamentoDivida: View {
     @State private var contaID: UUID?
     @State private var modo: PagamentoDivida.ModoSalario = .liquido
 
-    init(divida: Divida, saldoAtual: Int) {
+    init(divida: Divida, saldoAtual: Int, parcelaEfetiva: Int? = nil) {
         self.divida = divida
         self.saldoAtual = saldoAtual
-        _valorTexto = State(initialValue: divida.parcela.map { Dinheiro.campo($0) } ?? "")
+        self.parcelaEfetiva = parcelaEfetiva ?? divida.parcela
+        _valorTexto = State(initialValue: (parcelaEfetiva ?? divida.parcela).map { Dinheiro.campo($0) } ?? "")
     }
 
     var body: some View {
         let valor = Dinheiro.ler(valorTexto) ?? 0
         let juros = jurosTexto.isEmpty ? nil : Dinheiro.ler(jurosTexto)
         let encargos = encargosTexto.isEmpty ? nil : Dinheiro.ler(encargosTexto)
-        let previa = PreviaPagamento.calcular(divida: divida, saldoAtual: saldoAtual, valor: valor, juros: juros, encargos: encargos)
+        let previa = PreviaPagamento.calcular(divida: divida, saldoAtual: saldoAtual, valor: valor, juros: juros, encargos: encargos,
+                                              parcelaEfetiva: parcelaEfetiva)
         let emFolha = divida.cobrancaEmFolha
         let saiDoCaixa = !emFolha || modo == .bruto
         let pronto = valor > 0 && (!saiDoCaixa || contaID != nil)

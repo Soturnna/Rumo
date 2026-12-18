@@ -41,7 +41,8 @@ extension EstadoPessoal {
     func consumo(em c: Competencia) -> Int {
         let avista = lancamentos.filter { $0.direcao == .saida && !$0.ehInterno && $0.dia.competencia == c }
             .reduce(0) { $0 + $1.valor }
-        let cartao = cartoesAtivos.reduce(0) { $0 + fatura(cartao: $1.id, ciclo: c).total }
+        // Todos os cartões, inclusive arquivados: arquivar não muda o que já foi gasto.
+        let cartao = cartoes.reduce(0) { $0 + fatura(cartao: $1.id, ciclo: c).total }
         return avista + cartao + jurosPagos(em: c)
     }
 
@@ -153,10 +154,14 @@ extension EstadoPessoal {
     }
 
     /// Faturas com saldo em aberto que ainda vão vencer ou já venceram (para a agenda).
+    /// Olha desde a primeira compra do cartão (até 10 anos), inclusive cartões arquivados:
+    /// uma fatura antiga sem pagar continua pendente até ser resolvida.
     func faturasEmAberto(hoje: DiaCivil = .hoje()) -> [Fatura] {
-        cartoesAtivos.flatMap { cartao -> [Fatura] in
+        cartoes.flatMap { cartao -> [Fatura] in
             let atual = cicloAtual(cartao: cartao, hoje: hoje)
-            return (-3...0).map { fatura(cartao: cartao.id, ciclo: atual.deslocar($0)) }.filter { $0.aberto > 0 }
+            let primeiro = compras.filter { $0.cartaoID == cartao.id }.map(\.cicloInicial).min() ?? atual
+            let meses = min(max((atual.ano * 12 + atual.mes) - (primeiro.ano * 12 + primeiro.mes), 0), 120)
+            return (-meses...0).map { fatura(cartao: cartao.id, ciclo: atual.deslocar($0)) }.filter { $0.aberto > 0 }
         }
         .sorted { $0.vencimento < $1.vencimento }
     }

@@ -10,6 +10,7 @@ struct FormularioRumo<Conteudo: View>: View {
     let salvar: () -> Void
     @ViewBuilder var conteudo: () -> Conteudo
     @Environment(\.dismiss) private var fechar
+    @EnvironmentObject private var store: RumoStore
 
     var body: some View {
         NavigationStack {
@@ -21,13 +22,25 @@ struct FormularioRumo<Conteudo: View>: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { fechar() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(salvarTitulo) { salvar(); fechar() }
+                        // Só fecha se gravou: se o cofre recusar, o que você digitou continua aqui.
+                        Button(salvarTitulo) {
+                            store.erro = nil
+                            salvar()
+                            if store.erro == nil { fechar() }
+                        }
                             .fontWeight(.semibold)
                             .disabled(!podeSalvar)
                     }
                 }
                 .environment(\.timeZone, CalendarioRumo.sp.timeZone)
                 .environment(\.locale, Locale(identifier: "pt_BR"))
+                .alert("Não foi possível salvar", isPresented: Binding(get: { store.erro != nil },
+                                                                        set: { if !$0 { store.erro = nil } })) {
+                    Button("Tentar de novo") { store.erro = nil; salvar(); if store.erro == nil { fechar() } }
+                    Button("Voltar ao formulário", role: .cancel) { store.erro = nil }
+                } message: {
+                    Text(store.erro ?? "")
+                }
         }
         .tint(RumoCor.destaque)
     }

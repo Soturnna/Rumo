@@ -114,11 +114,12 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rumo-${{ github.run_number }}-${{ github.run_attempt }}
+          name: rumo-${{ github.run_number }}
           path: |
             Rumo.ipa
             Rumo.ipa.sha256
           retention-days: 30
+          overwrite: true
 
   # 2b) Passeio pelas telas com o Maestro no simulador (dados inventados, build Debug).
   # Não trava a Release: se falhar, o build aparece com o X e os prints mostram onde.
@@ -205,14 +206,32 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: rumo-${{ github.run_number }}-${{ github.run_attempt }}
+          name: rumo-${{ github.run_number }}
+
+      # Só publica o commit que ainda é o último da main. Um build antigo não vira Release
+      # (o GitHub também recusa a Release quando o workflow mudou depois do commit).
+      # O .ipa dele continua no artefato do Actions por 30 dias.
+      - name: Conferir se este commit ainda é o último da main
+        id: atual
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          HEAD_SHA=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
+          if [ "$HEAD_SHA" = "${{ github.sha }}" ]; then
+            echo "publicar=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publicar=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Commit ${{ github.sha }} já foi superado por $HEAD_SHA. Sem Release; o .ipa fica no artefato rumo-${{ github.run_number }}."
+          fi
 
       - name: Conferir o hash antes de publicar
+        if: steps.atual.outputs.publicar == 'true'
         run: |
           sha256sum -c Rumo.ipa.sha256
           echo "HASH=$(cut -d' ' -f1 Rumo.ipa.sha256)" >> "$GITHUB_ENV"
 
       - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        if: steps.atual.outputs.publicar == 'true'
         with:
           tag_name: rumo-build-${{ github.run_number }}-${{ github.run_attempt }}
           target_commitish: ${{ github.sha }}
@@ -229,6 +248,7 @@ jobs:
             Instalação: iOSGods App+ (IPA próprio). Confira o hash no PowerShell antes de assinar.
 
       - name: Baixar da Release e conferir de novo
+        if: steps.atual.outputs.publicar == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

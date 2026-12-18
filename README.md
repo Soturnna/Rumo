@@ -5,14 +5,19 @@ dívidas ("Devo"), meta da mudança e relatório em Markdown para agentes de IA.
 
 Base: snapshot do Contas da Família. O plano de execução está em 22 etapas; o andamento fica em `PROGRESSO.md`.
 
-**Etapa atual: 01, protótipo visual.** O app abre direto na demonstração (`Rumo/Demo`), só com dados
-de exemplo na memória. Não abre cofre, rede, sensores nem pede permissões. O código herdado continua
-no projeto, desligado, até a Etapa 02.
+**Estágio: etapas 01–12 + correções da auditoria de 17/12/2026.** Os dados reais ficam num cofre cifrado
+(AES-GCM, chave no Keychain, só neste aparelho, fora do backup do iCloud). Para não depender do aparelho,
+use **Ajustes › Cópia de segurança** (arquivo `.rumo` cifrado com uma senha sua). Meta, Assistente e
+Relatório ainda são demonstração. Nenhuma chamada de rede é feita.
+
+Repositório público: prints, testes, fixtures e logs usam **só dados inventados**.
 
 ## Compilar e instalar (sem Mac)
 
-Cada push na `main` roda no GitHub Actions: Gitleaks → testes no simulador → build Release sem assinatura →
-`Rumo.ipa` + `Rumo.ipa.sha256` numa Release privada presa ao SHA do commit.
+Cada push na `main` roda no GitHub Actions: Gitleaks → testes no simulador + passeio pelas telas com o
+Maestro (build Debug, dados inventados) → build Release sem assinatura → `Rumo.ipa` + `Rumo.ipa.sha256`
+numa Release pública presa ao SHA do commit. Só o commit que ainda é o último da `main` vira Release;
+um build superado fica só como artefato do Actions (30 dias).
 
 Instalação: **iOSGods App+** (IPA próprio). Antes, confira o hash no PowerShell, na pasta dos dois arquivos:
 

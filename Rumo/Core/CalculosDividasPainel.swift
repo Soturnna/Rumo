@@ -29,7 +29,8 @@ extension EstadoPessoal {
 
     func situacao(_ d: Divida, hoje: DiaCivil = .hoje()) -> SituacaoDivida {
         let pags = pagamentos(divida: d.id)
-        let validos = pags.filter { !$0.estornado && $0.dia >= d.dataBase }
+        let naBase = Set(d.pagamentosNaBase ?? [])
+        let validos = pags.filter { !$0.estornado && $0.dia >= d.dataBase && !naBase.contains($0.id) }
         let amortizado = validos.reduce(0) { $0 + ($1.amortizacao ?? 0) }
         let aConfirmar = validos.contains { $0.amortizacao == nil }
         let pagasIntegrais = validos.filter(\.parcelaIntegral).count
@@ -108,7 +109,9 @@ struct PreviaPagamento: Hashable {
     var saldoDepois: Int?
     var parcelaIntegral: Bool
 
-    static func calcular(divida d: Divida, saldoAtual: Int, valor: Int, juros: Int?, encargos: Int?) -> PreviaPagamento {
+    /// `parcelaEfetiva`: a parcela que o app usa para essa dívida (digitada ou calculada sem juros).
+    static func calcular(divida d: Divida, saldoAtual: Int, valor: Int, juros: Int?, encargos: Int?,
+                         parcelaEfetiva: Int? = nil) -> PreviaPagamento {
         var amort: Int?
         if let juros {
             amort = max(valor - juros - (encargos ?? 0), 0)
@@ -116,7 +119,7 @@ struct PreviaPagamento: Hashable {
             // Sem juros (pessoa ou taxa zero): tudo abate o saldo.
             amort = max(valor - (encargos ?? 0), 0)
         }
-        let integral = d.parcela.map { valor >= $0 } ?? false
+        let integral = (parcelaEfetiva ?? d.parcela).map { valor >= $0 } ?? false
         return PreviaPagamento(valor: valor, juros: juros, encargos: encargos, amortizacao: amort, saldoAntes: saldoAtual,
                                saldoDepois: amort.map { max(saldoAtual - $0, 0) }, parcelaIntegral: integral)
     }
@@ -161,7 +164,7 @@ extension EstadoPessoal {
         var dias = (1...c.quantidadeDeDias).map { ResumoMensal.Dia(dia: c.dia($0), avista: 0, cartao: 0) }
         for l in avistaLanc { dias[l.dia.dia - 1].avista += l.valor }
         var cartao = 0, anteriores = 0
-        for k in cartoesAtivos {
+        for k in cartoes {
             for item in itens(cartao: k.id, ciclo: c) {
                 cartao += item.valor
                 if item.dia.competencia == c && item.numero == 1 {
@@ -183,7 +186,7 @@ extension EstadoPessoal {
         var r: [(String, Int, Bool)] = lancamentos
             .filter { $0.direcao == .saida && !$0.ehInterno && $0.dia == dia }
             .map { ($0.descricao.isEmpty ? (categoria($0.categoriaID)?.nome ?? "Gasto") : $0.descricao, $0.valor, false) }
-        for k in cartoesAtivos {
+        for k in cartoes {
             for item in itens(cartao: k.id, ciclo: dia.competencia) where item.dia == dia && item.numero == 1 {
                 r.append((item.descricao, item.valor, true))
             }

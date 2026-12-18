@@ -24,6 +24,21 @@ struct FaturaArquivo {
     var final4: String?
     /// Banco reconhecido nos prints ("Inter"), para sugerir o cartão.
     var bancoSugerido: String? = nil
+    /// Linhas com data ou valor que não deu para ler (aparecem na prévia, nunca somem em silêncio).
+    var linhasRejeitadas = 0
+    /// O arquivo veio com os sinais trocados (compras negativas) e o app inverteu.
+    var sinaisInvertidos = false
+    /// Mistura de sinais sem maioria clara: o app NÃO inverteu; a pessoa decide na prévia.
+    var sinaisAmbiguos = false
+
+    /// Troca o sinal de tudo (para quando a pessoa confirma que o banco usa o sinal ao contrário).
+    func comSinaisTrocados() -> FaturaArquivo {
+        var f = self
+        f.compras = compras.map { var c = $0; c.valorCentavos = -c.valorCentavos; return c }
+            .filter { !($0.valorCentavos < 0 && LeitorFatura.pareceUmPagamento($0)) }
+        f.sinaisInvertidos.toggle()
+        return f
+    }
 
     var totalCentavos: Int { compras.reduce(0) { $0 + $1.valorCentavos } }
 }
@@ -81,18 +96,34 @@ enum LeitorFatura {
         let blocos = texto.components(separatedBy: "<STMTTRN>").dropFirst()
         guard !blocos.isEmpty else { throw ErroArquivo.formatoDesconhecido }
         var brutas: [CompraArquivo] = []
+        var rejeitadas = 0
+        var debitosNeg = 0, debitosPos = 0
         for bloco in blocos {
             let corpo = bloco.components(separatedBy: "</STMTTRN>").first ?? bloco
             guard let dataTexto = campo("DTPOSTED", em: corpo), let data = dataOFX(dataTexto),
-                  let valorTexto = campo("TRNAMT", em: corpo), let centavos = centavos(valorTexto) else { continue }
+                  let valorTexto = campo("TRNAMT", em: corpo), let centavos = centavos(valorTexto),
+                  abs(centavos) <= Dinheiro.maximo else { rejeitadas += 1; continue }
+            if campo("TRNTYPE", em: corpo)?.uppercased() == "DEBIT" {
+                if centavos < 0 { debitosNeg += 1 } else if centavos > 0 { debitosPos += 1 }
+            }
             let memo = campo("MEMO", em: corpo)
             let nome = campo("NAME", em: corpo)
             let descricao = [memo, nome].compactMap { $0 }.max { $0.count < $1.count } ?? "Compra"
             brutas.append(montar(data: data, descricao: descricao, centavos: centavos, idBanco: campo("FITID", em: corpo)))
         }
         let conta = campo("ACCTID", em: texto)?.filter(\.isNumber)
-        return FaturaArquivo(formato: .ofx, nomeArquivo: nomeArquivo, compras: normalizar(brutas),
-                             final4: conta.flatMap { $0.count >= 4 ? String($0.suffix(4)) : nil })
+        // No OFX o tipo da linha diz o que é compra (DEBIT): o sinal dela decide, sem adivinhar pela maioria.
+        var sinais = analisarSinais(brutas)
+        if debitosNeg + debitosPos > 0 {
+            let misturado = min(debitosNeg, debitosPos) * 3 >= debitosNeg + debitosPos
+            sinais = (inverter: !misturado && debitosNeg > debitosPos, ambiguo: misturado)
+        }
+        var f = FaturaArquivo(formato: .ofx, nomeArquivo: nomeArquivo, compras: normalizar(brutas, inverter: sinais.inverter),
+                              final4: conta.flatMap { $0.count >= 4 ? String($0.suffix(4)) : nil })
+        f.linhasRejeitadas = rejeitadas
+        f.sinaisInvertidos = sinais.inverter
+        f.sinaisAmbiguos = sinais.ambiguo
+        return f
     }
 
     /// Valor de uma etiqueta OFX: `<TAG>valor` (SGML) ou `<TAG>valor</TAG>` (XML).
@@ -147,11 +178,19 @@ enum LeitorFatura {
         guard let cd = colData, let cv = colValor, let ct = colDesc else { throw ErroArquivo.colunasNaoEncontradas }
 
         var brutas: [CompraArquivo] = []
-        for linha in tabela.dropFirst(inicio) where linha.count > max(cd, cv, ct) {
-            guard let data = dataCSV(linha[cd]), let c = centavos(linha[cv]) else { continue }
+        var rejeitadas = 0
+        for linha in tabela.dropFirst(inicio) {
+            guard linha.count > max(cd, cv, ct), let data = dataCSV(linha[cd]), let c = centavos(linha[cv]),
+                  abs(c) <= Dinheiro.maximo else { rejeitadas += 1; continue }
             brutas.append(montar(data: data, descricao: linha[ct], centavos: c, idBanco: nil))
         }
-        return FaturaArquivo(formato: .csv, nomeArquivo: nomeArquivo, compras: normalizar(brutas), final4: nil)
+        let sinais = analisarSinais(brutas)
+        var f = FaturaArquivo(formato: .csv, nomeArquivo: nomeArquivo, compras: normalizar(brutas, inverter: sinais.inverter),
+                              final4: nil)
+        f.linhasRejeitadas = rejeitadas
+        f.sinaisInvertidos = sinais.inverter
+        f.sinaisAmbiguos = sinais.ambiguo
+        return f
     }
 
     /// Divide uma linha de CSV respeitando aspas ("Loja, filial" fica numa célula só).
@@ -202,13 +241,13 @@ enum LeitorFatura {
             let depois = t[t.index(after: ultimo)...]
             let inteiro = t[..<ultimo].filter(\.isNumber)
             if depois.count == 1 || depois.count == 2 {
-                guard let r = Int(inteiro.isEmpty ? "0" : String(inteiro)), let c = Int(depois) else { return nil }
+                guard inteiro.count <= 12, let r = Int(inteiro.isEmpty ? "0" : String(inteiro)), let c = Int(depois) else { return nil }
                 let valor = r * 100 + (depois.count == 1 ? c * 10 : c)
                 return negativo ? -valor : valor
             }
             t = t.filter(\.isNumber)
         }
-        guard let r = Int(t) else { return nil }
+        guard t.count <= 12, let r = Int(t) else { return nil }
         return negativo ? -r * 100 : r * 100
     }
 
@@ -235,16 +274,26 @@ enum LeitorFatura {
         return (String((texto.isEmpty ? limpo : texto).prefix(120)), p, n)
     }
 
-    /// Cada banco usa um sinal: aqui compras ficam positivas (são a maioria do
-    /// arquivo) e pagamentos da fatura saem.
-    static func normalizar(_ compras: [CompraArquivo]) -> [CompraArquivo] {
-        func pareceUmPagamento(_ c: CompraArquivo) -> Bool {
-            let texto = TextMatch.dobrar(c.descricao)
-            return texto.contains("pagamento") || texto.contains("pgto")
-        }
+    static func pareceUmPagamento(_ c: CompraArquivo) -> Bool {
+        let texto = TextMatch.dobrar(c.descricao)
+        return texto.contains("pagamento") || texto.contains("pgto")
+    }
+
+    /// Cada banco usa um sinal. Só inverte com maioria clara (2/3 ou mais negativas);
+    /// entre 1/3 e 2/3 é ambíguo: não inverte e avisa (a pessoa decide na prévia).
+    static func analisarSinais(_ compras: [CompraArquivo]) -> (inverter: Bool, ambiguo: Bool) {
         let semPagamentos = compras.filter { !pareceUmPagamento($0) }
+        guard !semPagamentos.isEmpty else { return (false, false) }
         let negativas = semPagamentos.filter { $0.valorCentavos < 0 }.count
-        let inverter = negativas * 2 > semPagamentos.count
+        let total = semPagamentos.count
+        if negativas * 3 >= total * 2 { return (true, false) }
+        if negativas * 3 <= total { return (false, false) }
+        return (false, total >= 3)
+    }
+
+    /// Compras ficam positivas e pagamentos da fatura saem.
+    static func normalizar(_ compras: [CompraArquivo], inverter: Bool? = nil) -> [CompraArquivo] {
+        let inverter = inverter ?? analisarSinais(compras).inverter
         return compras.compactMap { c in
             var n = c
             if inverter { n.valorCentavos = -c.valorCentavos }

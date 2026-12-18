@@ -13,16 +13,19 @@ Repositório público desde 13/12/2026 (minutos do Actions). Origem: snapshot de
 | 05 · Agenda de compromissos | Aprovada | Release `rumo-build-6-1` (`1e9b043`), SHA-256 `C3F42E76…E745` | — | — |
 | 06 · Cartões e parcelas | Aprovada | Release `rumo-build-6-1` (`1e9b043`), SHA-256 `C3F42E76…E745` | — | — |
 | 07 · Importação OFX e CSV | Aprovada | Release `rumo-build-6-1` (`1e9b043`), SHA-256 `C3F42E76…E745` | — | — |
+| 08 · Fatura por prints | Em validação (lote 08–12) | Maestro e testes no Actions; teste no iPhone em 17/12 (build 7) | Validar com o build mais recente | Marcos testar no iPhone |
+| 09 · Orçamento e painel | Em validação (lote 08–12) | idem | idem | idem |
+| 10 · Devo e os três contratos | Em validação (lote 08–12) | idem | idem | idem |
+| 11 · Registrar parcelas e consignado | Em validação (lote 08–12) | idem | idem | idem |
+| 12 · Dívida por imagem | Em validação (lote 08–12) | idem | idem | idem |
+| A1 · Correções da auditoria de 17/12 | Em validação | Testes `AuditoriaTests` no Actions | Teste no iPhone (privacidade das folhas, cópia de segurança) | Marcos testar no iPhone |
 
 ## Decisões
 
 - Etapa 02: as telas e a lógica de família (pessoas, divisão, resumo por pessoa, store da família, intérprete de divisão, conversa ao vivo de divisão) saíram do projeto. A referência continua em `Soturnna/ContasFamilia @ 6f3686f`, para as Etapas 17, 20 e 21 reaproveitarem o que servir. Ficaram compilados: cofre, Keychain, Face ID, leitores de OFX/CSV e prints, Vision, cliente Gemini, fala e vozes, todos sem uso até a etapa certa.
 - Etapa 02: exemplos e galeria de estados só em builds de depuração. O app instalado mostra estados vazios.
-| 08 · Fatura por prints | Em andamento (lote 08–12) | Código local | Build e validação | Validar com o lote |
-| 09 · Orçamento e painel | Em andamento (lote 08–12) | Código local | idem | idem |
-| 10 · Devo e os três contratos | Em andamento (lote 08–12) | Código local | idem | idem |
-| 11 · Registrar parcelas e consignado | Em andamento (lote 08–12) | Código local | idem | idem |
-| 12 · Dívida por imagem | Em andamento (lote 08–12) | Código local | idem | idem |
 
 - Etapa 07 (ajuste): seletor de arquivo em modo cópia; o fileImporter não respondia ao toque no OFX.
 - Etapas 03–07: Marcos pediu para fazer cinco etapas de uma vez, com uma validação só no iPhone ao final.
+- Auditoria de 17/12 (GPT, validada pelo Claude): projeção de 30 dias com faturas e parcelas; estorno único de pagamento de dívida; parcela calculada vale no pagamento; "Atualizar saldo" não devolve parcelas pagas; cartão arquivado não muda histórico; FITID na importação; sinais ambíguos não invertem sozinhos; linhas rejeitadas visíveis; capa e bloqueio numa janela por cima das folhas; cópia de segurança cifrada; só o último commit da main vira Release.
+- Dois agentes no repositório: só o Claude faz commit na `main`; o GPT audita e propõe por branch/PR.

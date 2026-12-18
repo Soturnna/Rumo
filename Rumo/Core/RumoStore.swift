@@ -86,14 +86,17 @@ final class RumoStore: ObservableObject {
 
     func desfazer() {
         guard let ultimo = pilhaDesfazer.last, bloqueio == nil else { return }
+        // Desfazer volta os dados, não as preferências de privacidade (o saldo oculto continua oculto).
+        var restaurado = ultimo.antes
+        restaurado.ocultarSaldo = estado.ocultarSaldo
         do {
-            try armazem.salvar(ultimo.antes)
+            try armazem.salvar(restaurado)
         } catch {
             erro = ErroRumo.naoSalvou.errorDescription
             return
         }
         pilhaDesfazer.removeLast()
-        estado = ultimo.antes
+        estado = restaurado
         ultimaAcao = nil
     }
 
@@ -157,12 +160,9 @@ final class RumoStore: ObservableObject {
                 e.lancamentos.removeAll { $0.id == id }
                 e.pagamentosFatura.removeAll { $0.id == p }
             } else if let p = l.pagamentoDividaID {
-                // Excluir o lançamento de um pagamento de dívida = estornar o pagamento (o histórico fica).
+                // Excluir o lançamento de um pagamento de dívida = o mesmo estorno da tela Devo.
                 e.lancamentos.removeAll { $0.id == id }
-                if let i = e.pagamentosDivida.firstIndex(where: { $0.id == p }) {
-                    e.pagamentosDivida[i].estornado = true
-                    e.pagamentosDivida[i].lancamentoID = nil
-                }
+                try? Self.estornar(&e, pagamento: p)
             } else {
                 e.lancamentos.removeAll { $0.id == id }
             }
@@ -254,7 +254,12 @@ final class RumoStore: ObservableObject {
     private func completarSeriesSilencioso() {
         var copia = estado
         Self.completarSeries(&copia, hoje: hoje())
-        if copia != estado, (try? armazem.salvar(copia)) != nil { estado = copia }
+        guard copia != estado else { return }
+        if (try? armazem.salvar(copia)) != nil {
+            estado = copia
+        } else {
+            erro = "Não consegui atualizar a agenda das contas que se repetem. Seus dados estão intactos; abra o app de novo."
+        }
     }
 
     /// Garante uma previsão por série e competência, do início até 12 meses à frente.
@@ -347,14 +352,36 @@ final class RumoStore: ObservableObject {
         }
     }
 
-    /// Saldo atualizado (do app do credor): vira a nova base; pagamentos anteriores ficam só no histórico.
+    /// Saldo atualizado (do app do credor): vira a nova base. Os pagamentos já feitos ficam no histórico
+    /// e "dentro" da base; o prazo não volta atrás (as parcelas pagas continuam descontadas).
+    /// Um pagamento registrado depois, mesmo no mesmo dia, conta normalmente.
     func atualizarSaldo(divida id: UUID, saldo: Int, dia: DiaCivil) {
         aplicar("Saldo da dívida atualizado") { e in
             guard saldo >= 0, saldo <= Dinheiro.maximo else { throw ErroRumo.valorInvalido }
             guard let i = e.dividas.firstIndex(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
+            let d = e.dividas[i]
+            let s = e.situacao(d, hoje: dia)
+            let naBase = Set(d.pagamentosNaBase ?? [])
+            let pagasIntegrais = e.pagamentosDivida.filter {
+                $0.dividaID == id && !$0.estornado && $0.dia >= d.dataBase && !naBase.contains($0.id) && $0.parcelaIntegral
+            }.count
+            if let r = s.parcelasRestantes { e.dividas[i].parcelasRestantes = r }
+            if pagasIntegrais > 0, let p = d.primeiroVencimento {
+                e.dividas[i].primeiroVencimento = p.competencia.deslocar(pagasIntegrais).dia(d.diaVencimento ?? p.dia)
+            }
+            e.dividas[i].pagamentosNaBase = e.pagamentosDivida.filter { $0.dividaID == id && !$0.estornado }.map(\.id)
             e.dividas[i].saldoBase = saldo
-            e.dividas[i].dataBase = dia.somandoDias(1)
-            if saldo == 0 { e.dividas[i].quitada = true }
+            e.dividas[i].dataBase = dia
+            if saldo == 0 { e.dividas[i].quitada = true; e.dividas[i].quitadaManual = nil }
+        }
+    }
+
+    /// Substitui tudo pelo conteúdo de uma cópia de segurança (dá para desfazer enquanto o app estiver aberto).
+    @discardableResult
+    func restaurar(_ novo: EstadoPessoal) -> Bool {
+        aplicar("Cópia restaurada") { e in
+            guard novo.versao <= EstadoPessoal.versaoAtual else { throw ErroRumo.valorInvalido }
+            e = novo
         }
     }
 
@@ -362,6 +389,7 @@ final class RumoStore: ObservableObject {
         aplicar(quitada ? "Dívida marcada como quitada" : "Dívida reaberta") { e in
             guard let i = e.dividas.firstIndex(where: { $0.id == id }) else { throw ErroRumo.naoEncontrado }
             e.dividas[i].quitada = quitada
+            e.dividas[i].quitadaManual = quitada ? true : nil
         }
     }
 
@@ -396,22 +424,30 @@ final class RumoStore: ObservableObject {
             let s = e.situacao(d)
             if s.saldo == 0 && !s.saldoAConfirmar, let i = e.dividas.firstIndex(where: { $0.id == d.id }) {
                 e.dividas[i].quitada = true
+                e.dividas[i].quitadaManual = nil
             }
         }
     }
 
     /// Estorno: o pagamento fica no histórico marcado como estornado; o dinheiro volta para a conta.
     func estornarPagamento(_ id: UUID) {
-        aplicar("Pagamento estornado") { e in
-            guard let i = e.pagamentosDivida.firstIndex(where: { $0.id == id }), !e.pagamentosDivida[i].estornado
-            else { throw ErroRumo.naoEncontrado }
-            e.pagamentosDivida[i].estornado = true
-            if let lid = e.pagamentosDivida[i].lancamentoID {
-                e.lancamentos.removeAll { $0.id == lid }
-                e.pagamentosDivida[i].lancamentoID = nil
-            }
-            let did = e.pagamentosDivida[i].dividaID
-            if let j = e.dividas.firstIndex(where: { $0.id == did }) { e.dividas[j].quitada = false }
+        aplicar("Pagamento estornado") { e in try Self.estornar(&e, pagamento: id) }
+    }
+
+    /// Única regra de estorno (tela Devo e exclusão do lançamento): devolve o dinheiro,
+    /// e reabre a dívida se ela tinha sido quitada automaticamente e voltou a ter saldo.
+    static func estornar(_ e: inout EstadoPessoal, pagamento id: UUID) throws {
+        guard let i = e.pagamentosDivida.firstIndex(where: { $0.id == id }), !e.pagamentosDivida[i].estornado
+        else { throw ErroRumo.naoEncontrado }
+        e.pagamentosDivida[i].estornado = true
+        if let lid = e.pagamentosDivida[i].lancamentoID {
+            e.lancamentos.removeAll { $0.id == lid }
+            e.pagamentosDivida[i].lancamentoID = nil
+        }
+        let did = e.pagamentosDivida[i].dividaID
+        if let j = e.dividas.firstIndex(where: { $0.id == did }), e.dividas[j].quitada, e.dividas[j].quitadaManual != true {
+            let s = e.situacao(e.dividas[j])
+            e.dividas[j].quitada = s.saldo == 0 && !s.saldoAConfirmar
         }
     }
 

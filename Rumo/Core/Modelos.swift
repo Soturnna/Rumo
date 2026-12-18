@@ -164,6 +164,8 @@ struct CompraCartao: Codable, Identifiable, Hashable {
     var loteID: UUID?
     /// Para arquivos que trazem só uma parcela ("3/10"): qual parcela esta linha é.
     var parcelaInformada: Int?
+    /// Id do banco (FITID do OFX), quando o arquivo traz. Distingue compras iguais legítimas.
+    var idBanco: String?
 
     /// Valor de cada parcela; as primeiras levam os centavos que sobram.
     var valoresParcelas: [Int] { Dinheiro.dividir(valorTotal, em: max(parcelas, 1)) }
@@ -269,6 +271,10 @@ struct Divida: Codable, Identifiable, Hashable {
     var permiteAntecipar: Bool?
     var nota: String?
     var quitada = false
+    /// true = você marcou como quitada (um estorno não reabre sozinho). nil = quitação automática.
+    var quitadaManual: Bool?
+    /// Pagamentos que já estavam refletidos no saldo informado em "Atualizar saldo".
+    var pagamentosNaBase: [UUID]?
 
     var cobrancaEmFolha: Bool { tipo == .consignado }
 

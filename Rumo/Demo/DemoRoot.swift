@@ -38,12 +38,25 @@ struct RaizRumo: View {
                 CapaPrivacidade()
             }
         }
-        .onChange(of: fase) { _, nova in lock.handleScenePhase(nova) }
+        .onChange(of: fase) { _, nova in
+            lock.handleScenePhase(nova)
+            atualizarCamada()
+        }
+        .onChange(of: lock.isLocked) { _, _ in atualizarCamada() }
+        .onAppear { atualizarCamada() }
         .alert("Atenção", isPresented: Binding(get: { store.erro != nil }, set: { if !$0 { store.erro = nil } })) {
             Button("OK", role: .cancel) { store.erro = nil }
         } message: {
             Text(store.erro ?? "")
         }
+    }
+}
+
+extension RaizRumo {
+    /// Bloqueio e capa também numa janela por cima de folhas e alertas (ver CamadaPrivacidade).
+    fileprivate func atualizarCamada() {
+        let modo: CamadaPrivacidade.Modo = lock.isLocked ? .bloqueio : (fase != .active ? .capa : .nenhum)
+        CamadaPrivacidade.shared.aplicar(modo, lock: lock)
     }
 }
 
