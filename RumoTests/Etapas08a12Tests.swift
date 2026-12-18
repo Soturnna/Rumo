@@ -228,6 +228,7 @@ final class AjustesPrintsTests: XCTestCase {
 }
 
 /// Modo de teste de interface (Maestro): dados inventados coerentes com o roteiro.
+@MainActor
 final class ModoTesteUITests: XCTestCase {
     func testEstadoDeExemploBateComORoteiro() {
         let e = ModoTesteUI.estado(hoje: DiaCivil(ano: 2026, mes: 12, dia: 17))
