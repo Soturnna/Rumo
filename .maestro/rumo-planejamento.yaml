@@ -42,14 +42,15 @@ name: Rumo · planejamento e assistente
 - takeScreenshot: 25-meta-fim
 # 16 · Simular.
 - tapOn: "Simular o que antecipa a mudança"
-- assertVisible: "Com as mudanças.*"
+- assertVisible: ".*Com as mudanças.*"
 - takeScreenshot: 26-simular
 - tapOn: "Fechar"
 
 # 17 · Assistente: consulta e proposta confirmada.
+- waitForAnimationToEnd
 - tapOn: "Assistente"
 - tapOn: "Quanto devo?"
-- assertVisible: "Você deve.*"
+- assertVisible: ".*Você deve.*"
 - tapOn:
     id: "campo-assistente"
 - inputText: "amanhã vou gastar 200 em presente"
